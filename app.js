@@ -1836,7 +1836,7 @@ const ENTERPRISE_PRINT_FILTERS = [
 const ACCRED_PRINT_FILTERS = [
   {key:"year", label:"Year"}, {key:"month", label:"Month"}, {key:"name", label:"Enterprise"},
   {key:"municipality", label:"Municipality"}, {key:"classification", label:"Classification"},
-  {key:"type", label:"Type"}, {key:"dot", label:"DOT List As Of"}, {key:"status", label:"Status"},
+  {key:"type", label:"Type"}, {key:"dot", label:"DOT List As Of"}, {key:"estatus", label:"Enterprise Status"}, {key:"status", label:"Status"},
 ];
 
 const ATTRACTION_PRINT_FILTERS = [
@@ -5372,6 +5372,7 @@ function AccreditationSection({data, setData, isAdmin}){
       if(!matchSel(filters.municipality, d.municipality)) return false;
       if(!matchSel(filters.classification, d.classification)) return false;
       if(!matchSel(filters.type, d.type)) return false;
+      if(!matchSel(filters.estatus, d.status)) return false;
       return true;
     });
     return accredRecordRows(ents, statYear, monthNum, filters.status, filters.dot);
@@ -5395,7 +5396,7 @@ function AccreditationSection({data, setData, isAdmin}){
 
   const printFilters = {
     year: statYear, month: monthSel.join(", "), name: filters.name, municipality: filterSel(filters.municipality).join(", "),
-    classification: filterSel(filters.classification).join(", "), type: filterSel(filters.type).join(", "), status: statusSel.join(", "),
+    classification: filterSel(filters.classification).join(", "), type: filterSel(filters.type).join(", "), estatus: filterSel(filters.estatus).join(", "), status: statusSel.join(", "),
     dot: dotSel.map(formatDateDisplay).join(", "),
   };
 
@@ -5611,14 +5612,24 @@ function AccreditationSection({data, setData, isAdmin}){
             <MultiSelectFilter options={dotOptions} value={dotSel} onChange={(v)=>updateFilter("dot", v)} allLabel="All" format={formatDateDisplay} />
           </div>
           <div className="filter-field">
+            <div className="filter-field-label">Enterprise Status</div>
+            <MultiSelectFilter options={ESTAB_STATUSES} value={filterSel(filters.estatus)} onChange={(v)=>updateFilter("estatus", v)} allLabel="All" />
+          </div>
+          <div className="filter-field">
             <div className="filter-field-label">Status</div>
             <MultiSelectFilter options={["Valid","To Expire","Expired","No Validity","Not Accredited"]} value={statusSel} onChange={(v)=>updateFilter("status", v)} allLabel="All" />
           </div>
           <button className="clear-btn" onClick={()=>setFilters({})}>Clear filters</button>
         </div>
+        <div className="rec-count">
+          <b>{records.length}</b> record{records.length===1 ? "" : "s"} found
+          {(() => { const parts = [["Status", statusSel], ["Enterprise Status", filterSel(filters.estatus)], ["Municipality", filterSel(filters.municipality)], ["Classification", filterSel(filters.classification)], ["Type", filterSel(filters.type)], ["Month", monthSel], ["DOT List", dotSel.map(formatDateDisplay)]]
+            .filter(x=>x[1].length).map(x=>x[0] + ": " + x[1].join(", "));
+            return parts.length ? " \u2014 " + parts.join(" \u00B7 ") : ""; })()}
+        </div>
         <div style={{fontSize:12, color:"var(--subtext)", margin:"8px 0"}}>
           {onlyNotAccred
-            ? "Showing enterprises with no accreditation on file (Year and Month do not apply)."
+            ? "Showing " + records.length + " enterprise" + (records.length===1?"":"s") + " with no accreditation on file (Year and Month do not apply)."
             : dotSel.length ? "Showing " + records.length + " accreditation record" + (records.length===1?"":"s") + " that came with the DOT list as of " + dotSel.map(formatDateDisplay).join("; ") + ". One row per enterprise per year (the accreditation in force, i.e. latest Valid Until)."
             : "Showing " + records.length + " accreditation record" + (records.length===1?"":"s") + " for " + (monthSel.length ? monthSel.join(", ") + " " : "") + statYear + ". One row per enterprise per year (the accreditation in force, i.e. latest Valid Until). Year is required; Month is optional."}
         </div>

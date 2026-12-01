@@ -1129,3 +1129,5 @@ textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal-sof
 @media (max-width: 700px) { .act-detail th, .act-detail td { padding: 6px; font-size: 12px; } }
 .cal-subs { font-size: 12.5px; margin-top: 4px; color: var(--text); }
 .cal-subs div { padding-left: 4px; }
+.rec-count { font-size: 14px; margin: 10px 0 2px; padding: 8px 12px; background: #E6F2F1; border-left: 4px solid #1C6B6E; border-radius: 6px; }
+.rec-count b { font-size: 16px; color: #1C6B6E; }
