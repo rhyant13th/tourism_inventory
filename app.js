@@ -1097,7 +1097,7 @@ function exportInventoryWorkbook(establishments, attractions, protectedAreas){
 
   const infoRows = [
     ["PROVINCIAL TOURISM OFFICE"],
-    ["Tourism Enterprise & Attraction Inventory — Submission File"],
+    ["Tourism Inventory and Calendar of Activities — Submission File"],
     ["Generated: " + new Date().toLocaleString()],
     [""],
     ["Instructions"],
@@ -4269,7 +4269,7 @@ function DirectorySection({data: rawData, setData, isAdmin, categories: savedCat
           </table>);
         })()}
         <div className="report-generated-note">
-          <p>This report was generated through the Tourism Enterprise &amp; Attraction Inventory by the <strong>Provincial Tourism, Culture and Arts Division – Planning Development, Data Banking and Administrative Section</strong>. Figures reflect the records encoded in the system as of the date generated.</p>
+          <p>This report was generated through the Tourism Inventory and Calendar of Activities by the <strong>Provincial Tourism, Culture and Arts Division – Planning Development, Data Banking and Administrative Section</strong>. Figures reflect the records encoded in the system as of the date generated.</p>
           <p style={{marginTop:4}}>Date generated: {new Date().toLocaleString("en-PH", {year:"numeric", month:"long", day:"numeric", hour:"numeric", minute:"2-digit"})}</p>
         </div>
         <PrintSignatories notedBy={notedBy} />
@@ -4426,6 +4426,7 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
   const upT = (id, k, v) => setTodos(p=>p.map(t=>t.id===id ? {...t, [k]:v} : t));
   const upB = (id, k, v) => setBudget(p=>p.map(b=>b.id===id ? {...b, [k]:v} : b));
   const total = budget.reduce((n,b)=>n+calLineTotal(b),0);
+  const totalQty = budget.reduce((n,b)=>n+(b.unitCost===undefined ? 0 : (Number(b.qty)||0)),0);
   const done = todos.filter(t=>t.done).length;
   return (<div>
     <div style={{fontSize:13, marginBottom:10}}><b>{item.title}</b> <span className="cell-sub">{item.month}{item.dateText ? " " + item.dateText : ""}{item.year ? ", " + item.year : ""} &middot; {calendarLocation(item)}</span></div>
@@ -4442,7 +4443,7 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
     ))}
     {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setTodos(p=>[...p,{id:calUid(), text:"", person:"", done:false}])}>+ Add Task</button>}
 
-    <div className="panel-title" style={{marginTop:16}}>Budgetary Requirement <span className="cal-count">Total {calPeso(total)}</span></div>
+    <div className="panel-title" style={{marginTop:16}}>Budgetary Requirement <span className="cal-count">Grand Total {calPeso(total)}</span></div>
     {budget.length===0 && <div className="cal-none">No budget items yet.</div>}
     {budget.length>0 && <div className="plan-row plan-head"><span style={{flex:"1 1 auto"}}>Particulars</span><span style={{width:100}}>Unit of Issue</span><span style={{width:110}}>Unit Cost</span><span style={{width:70}}>Qty</span><span style={{width:120}}>Total Cost</span>{canEdit && <span style={{width:30}}></span>}</div>}
     {budget.map(b=>(
@@ -4455,6 +4456,7 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
         {canEdit && <button className="btn-ghost" title="Remove" onClick={()=>setBudget(p=>p.filter(x=>x.id!==b.id))}><Icon d={ICONS.trash} color="#A8442D" /></button>}
       </div>
     ))}
+    {budget.length>0 && <div className="plan-row plan-foot"><span style={{flex:"1 1 auto", textAlign:"right"}}>Total</span><span style={{width:100}}></span><span style={{width:110}}></span><span style={{width:70}}>{totalQty}</span><span className="plan-total">{calPeso(total)}</span>{canEdit && <span style={{width:30}}></span>}</div>}
     {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setBudget(p=>[...p,{id:calUid(), particular:"", unit:"", unitCost:"", qty:""}])}>+ Add Budget Item</button>}
 
     <div className="panel-title" style={{marginTop:16}}>Remarks</div>
@@ -4493,6 +4495,78 @@ function CalendarMonthMonitor({data, calType, onOpen}){
   </div>);
 }
 
+// ---- Activity details (screen) and per-activity print form ----
+function CalendarDetailBody({item, themes, print}){
+  const t = calendarTypeOf(item), cls = print ? "dir-print-table" : "";
+  const rows = [["Calendar", CALENDAR_TYPE_LABEL[t]]];
+  if(t!=="provincial") rows.push(["Year", item.year||"\u2014"]);
+  if(t==="arawatan") rows.push(["Theme", (themes||{})[item.year]||"\u2014"]);
+  rows.push(["Activity / Event", item.title], ["Month", item.month||"\u2014"], ["Date", item.dateText||"\u2014"], ["Municipality / Venue", calendarLocation(item)||"\u2014"]);
+  if(t!=="arawatan") rows.push(["Category", item.category||"\u2014"]);
+  rows.push(["Status", item.status||"\u2014"], ["Description", item.description||"\u2014"]);
+  const todos = item.todos||[], budget = item.budget||[];
+  const lines = budget.map(b => b.unitCost===undefined ? {...b, unit:"", unitCost:b.amount||0, qty:b.amount?1:0} : b);
+  const totalQty = lines.reduce((n,b)=>n+(Number(b.qty)||0),0), total = lines.reduce((n,b)=>n+(Number(b.unitCost)||0)*(Number(b.qty)||0),0);
+  const H = {textAlign:"left"}, R = {textAlign:"right"};
+  return (<div>
+    <table className={cls}><tbody>{rows.map(r=><tr key={r[0]}><th style={{width:"28%", ...H}}>{r[0]}</th><td>{r[1]}</td></tr>)}</tbody></table>
+
+    <div className="panel-title" style={{marginTop:14}}>To-Do List <span className="cal-count">{todos.filter(x=>x.done).length} of {todos.length} done</span></div>
+    {todos.length===0 ? <div className="cal-none">No tasks recorded.</div> : (
+      <table className={cls}>
+        <thead><tr><th style={{width:40}}>No.</th><th style={H}>Task</th><th style={{width:"22%", ...H}}>In charge</th><th style={{width:90}}>Status</th></tr></thead>
+        <tbody>{todos.map((x,i)=><tr key={x.id}><td>{i+1}</td><td>{x.text}</td><td>{x.person||""}</td><td>{x.done ? "Done" : "Pending"}</td></tr>)}</tbody>
+      </table>)}
+
+    <div className="panel-title" style={{marginTop:14}}>Budgetary Requirement</div>
+    {lines.length===0 ? <div className="cal-none">No budget items recorded.</div> : (
+      <table className={cls}>
+        <thead><tr><th style={{width:40}}>No.</th><th style={H}>Particulars</th><th>Unit of Issue</th><th>Unit Cost</th><th>Qty</th><th>Total Cost</th></tr></thead>
+        <tbody>
+          {lines.map((b,i)=><tr key={b.id}><td>{i+1}</td><td>{b.particular}</td><td>{b.unit||""}</td><td style={R}>{calPeso(b.unitCost)}</td><td style={R}>{b.qty}</td><td style={R}>{calPeso((Number(b.unitCost)||0)*(Number(b.qty)||0))}</td></tr>)}
+          <tr><td colSpan={4} style={{...R, fontWeight:700}}>TOTAL</td><td style={{...R, fontWeight:700}}>{totalQty}</td><td style={{...R, fontWeight:700}}>{calPeso(total)}</td></tr>
+        </tbody>
+      </table>)}
+
+    <div className="panel-title" style={{marginTop:14}}>Remarks</div>
+    <div style={{fontSize:13, whiteSpace:"pre-wrap"}}>{item.remarks ? item.remarks : <span className="cal-none">No remarks.</span>}</div>
+  </div>);
+}
+
+function CalendarActivityPrint({item, themes, onDone}){
+  useEffect(()=>{
+    const st = document.createElement("style");
+    st.id = "act-page-style";
+    st.textContent = "@page { margin: 12mm; } .dir-print-root table.dir-print-table { width: 100% !important; margin-bottom: 4px; } .dir-print-root .dir-print-table th, .dir-print-root .dir-print-table td { white-space: normal !important; overflow-wrap: anywhere !important; vertical-align: top; }";
+    document.head.appendChild(st);
+    document.body.classList.add("printing-directory");
+    const cleanup = () => { document.body.classList.remove("printing-directory"); const el = document.getElementById("act-page-style"); if(el) el.remove(); };
+    const done = () => { cleanup(); onDone(); };
+    window.addEventListener("afterprint", done, {once:true});
+    const tm = setTimeout(()=>window.print(), 200);
+    return ()=>{ clearTimeout(tm); window.removeEventListener("afterprint", done); cleanup(); };
+  }, []);
+  const generatedOn = new Date().toLocaleString("en-PH", {year:"numeric", month:"long", day:"numeric", hour:"numeric", minute:"2-digit"});
+  return ReactDOM.createPortal(
+    <div className="dir-print-root">
+      <div className="print-report-header">
+        <img src={PGO_LOGO_URI} alt="Official Seal of the Province of Occidental Mindoro" />
+        <div className="prh-text">
+          <div className="prh-l1">Republic of the Philippines</div>
+          <div className="prh-l2">Provincial Government of Occidental Mindoro</div>
+          <div className="prh-l3">Provincial Tourism, Culture and Arts Division</div>
+          <div className="prh-l4">Planning Development, Data Banking and Administrative Section</div>
+        </div>
+      </div>
+      <div className="dir-title-block"><h3 className="dir-title">Activity Details Form</h3></div>
+      <CalendarDetailBody item={item} themes={themes} print />
+      <div className="report-generated-note"><p>Date generated: {generatedOn}</p></div>
+      <PrintSignatories notedBy={null} />
+    </div>,
+    document.body
+  );
+}
+
 function calendarStatusPill(status){
   if(!status || status==="Scheduled") return null;
   const tone = status==="Cancelled" ? "danger" : status==="Completed" ? "grey" : "gold";
@@ -4519,6 +4593,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
   const [modal, setModal] = useState(null);
   const [toDelete, setToDelete] = useState(null);
 
+  const [printItem, setPrintItem] = useState(null);
   const oneYear = filterSel(filters.year).length===1 ? filterSel(filters.year)[0] : "";
   const switchType = (k) => { setCalType(k); setFilters({}); setView("monthly"); };
   const typed = useMemo(()=>data.filter(d=>calendarTypeOf(d)===calType), [data, calType]);
@@ -4610,6 +4685,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
   const municipalitiesCovered = new Set(typed.map(d=>d.municipality).filter(m=>MUNICIPALITIES.includes(m))).size;
   const rowActions = (d) => (
     <div className="actions-cell">
+      <button className="btn btn-sm" onClick={()=>setModal({mode:"details", item:d})}>Show Details</button>
       <button className="btn btn-outline-teal btn-sm" onClick={()=>setModal({mode:"plan", item:d})}>To-Do / Budget</button>
       {isAdmin && (<>
         <button className="btn-ghost" title="Edit" onClick={()=>setModal({mode:"edit", item:d})}><Icon d={ICONS.edit} color="#1C6B6E" /></button>
@@ -4774,6 +4850,17 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
         <ArawatanThemeForm initialYear={modal.year} initialTheme={modal.theme} lockYear={modal.lock} onCancel={()=>setModal(null)} onSave={saveTheme} />
       </Modal>
     )}
+    {modal && modal.mode==="details" && (
+      <Modal title="Activity Details" onClose={()=>setModal(null)}>
+        <CalendarDetailBody item={data.find(x=>x.id===modal.item.id) || modal.item} themes={themes} />
+        <div className="form-actions">
+          <button className="btn" onClick={()=>setModal(null)}>Close</button>
+          <button className="btn btn-outline-teal" onClick={()=>setModal({mode:"plan", item:modal.item})}>{isAdmin ? "Edit To-Do / Budget" : "To-Do / Budget"}</button>
+          <button className="btn btn-primary" onClick={()=>{ setPrintItem(data.find(x=>x.id===modal.item.id) || modal.item); setModal(null); }}><PrintIcon /> Print Form</button>
+        </div>
+      </Modal>
+    )}
+    {printItem && <CalendarActivityPrint item={printItem} themes={themes} onDone={()=>setPrintItem(null)} />}
     {modal && modal.mode==="plan" && (
       <Modal title="To-Do, Budget & Remarks" onClose={()=>setModal(null)}>
         <CalendarPlanForm item={modal.item} canEdit={isAdmin} onCancel={()=>setModal(null)} onSave={savePlan} />
@@ -5654,7 +5741,7 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
         </tbody>
       </table>
     <div className="report-generated-note">
-      <p>This report was generated through the Tourism Enterprise &amp; Attraction Inventory by the <strong>Provincial Tourism, Culture and Arts Division – Planning Development, Data Banking and Administrative Section</strong>. Figures reflect the records encoded in the system as of the date generated.</p>
+      <p>This report was generated through the Tourism Inventory and Calendar of Activities by the <strong>Provincial Tourism, Culture and Arts Division – Planning Development, Data Banking and Administrative Section</strong>. Figures reflect the records encoded in the system as of the date generated.</p>
       <p style={{marginTop:4}}>Date generated: {generatedOn}</p>
     </div>
     <PrintSignatories notedBy={notedBy} />
@@ -6129,7 +6216,7 @@ function AnalyticsSection({establishments, attractions, cbtos, protectedAreas, p
     )}
 
     <div className="report-generated-note">
-      <p>This report was generated through the Tourism Enterprise &amp; Attraction Inventory by the <strong>Provincial Tourism, Culture and Arts Division – Planning Development, Data Banking and Administrative Section</strong>. Figures reflect the records encoded in the system as of the date generated.</p>
+      <p>This report was generated through the Tourism Inventory and Calendar of Activities by the <strong>Provincial Tourism, Culture and Arts Division – Planning Development, Data Banking and Administrative Section</strong>. Figures reflect the records encoded in the system as of the date generated.</p>
       <p style={{marginTop:4}}>Date generated: {generated}</p>
     </div>
     <PrintSignatories notedBy={notedBy} />
@@ -6274,7 +6361,7 @@ function App(){
         <img className="brand-logo" src={PGO_LOGO_HEADER_URI} alt="Official Seal of the Province of Occidental Mindoro" />
         <div>
           <div className="eyebrow">PROVINCIAL TOURISM OFFICE</div>
-          <h1 className="title">Tourism Enterprise &amp; Attraction Inventory</h1>
+          <h1 className="title">Tourism Inventory and Calendar of Activities</h1>
           <div className="subtitle">
             Data inventory management for provincial tourism establishments and natural/cultural attractions developed by <span className="author">RYAN R. TAJONERA</span>, Tourism Operations Officer II.
             {!isAdmin && <span className="viewonly"> — You are in view-only mode</span>}
