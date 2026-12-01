@@ -1127,3 +1127,5 @@ textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal-sof
 .act-detail th, .act-detail td { white-space: normal !important; overflow-wrap: anywhere; word-break: break-word; padding: 8px 10px; font-size: 13px; }
 .cal-item .actions-cell { flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 700px) { .act-detail th, .act-detail td { padding: 6px; font-size: 12px; } }
+.cal-subs { font-size: 12.5px; margin-top: 4px; color: var(--text); }
+.cal-subs div { padding-left: 4px; }

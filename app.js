@@ -4419,10 +4419,27 @@ function calDayRange(d){
 }
 const calUid = () => "T" + Date.now() + Math.floor(Math.random()*1000);
 
+function ReasonDialog({onCancel, onConfirm}){
+  const [r, setR] = useState("");
+  return (<div className="modal-overlay" style={{alignItems:"center"}}>
+    <div className="confirm-box">
+      <p style={{fontSize:14, margin:"0 0 8px", fontWeight:600}}>Reason for editing</p>
+      <textarea rows={3} autoFocus style={{width:"100%"}} value={r} onChange={e=>setR(e.target.value)} placeholder="Why is this activity being edited? (required)" />
+      <div className="confirm-actions">
+        <button className="btn" onClick={onCancel}>Cancel</button>
+        <button className="btn btn-primary" disabled={!r.trim()} onClick={()=>onConfirm(r.trim())}>Save Changes</button>
+      </div>
+    </div>
+  </div>);
+}
+const calWhen = iso => { try { return new Date(iso).toLocaleString("en-PH",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); } catch(e){ return iso||""; } };
+
 function CalendarPlanForm({item, canEdit, onCancel, onSave}){
   const [todos, setTodos] = useState(item.todos||[]);
   const [budget, setBudget] = useState((item.budget||[]).map(b=> b.unitCost===undefined ? {...b, unit:"", unitCost: b.amount||"", qty: b.amount ? 1 : ""} : b));
   const [remarks, setRemarks] = useState(item.remarks||"");
+  const [subs, setSubs] = useState(item.subs||[]);
+  const upS = (id, k, v) => setSubs(p=>p.map(x=>x.id===id ? {...x, [k]:v} : x));
   const upT = (id, k, v) => setTodos(p=>p.map(t=>t.id===id ? {...t, [k]:v} : t));
   const upB = (id, k, v) => setBudget(p=>p.map(b=>b.id===id ? {...b, [k]:v} : b));
   const total = budget.reduce((n,b)=>n+calLineTotal(b),0);
@@ -4431,7 +4448,19 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
   return (<div>
     <div style={{fontSize:13, marginBottom:10}}><b>{item.title}</b> <span className="cell-sub">{item.month}{item.dateText ? " " + item.dateText : ""}{item.year ? ", " + item.year : ""} &middot; {calendarLocation(item)}</span></div>
 
-    <div className="panel-title">To-Do List <span className="cal-count">{done} of {todos.length} done</span></div>
+    <div className="panel-title">Sub-Activities <span className="cal-count">{subs.length}</span></div>
+    {subs.length===0 && <div className="cal-none">No sub-activities yet (e.g. a pageant on the last day of a festival).</div>}
+    {subs.map(x=>(
+      <div className="plan-row" key={x.id}>
+        <input type="text" value={x.title} disabled={!canEdit} onChange={e=>upS(x.id,"title",e.target.value)} placeholder="Sub-activity (e.g. Pageant)" />
+        <input type="text" style={{flex:"0 0 110px"}} value={x.dateText||""} disabled={!canEdit} onChange={e=>upS(x.id,"dateText",e.target.value)} placeholder="Date (e.g. 7)" />
+        <input type="text" style={{flex:"0 0 170px"}} value={x.venue||""} disabled={!canEdit} onChange={e=>upS(x.id,"venue",e.target.value)} placeholder="Venue / notes" />
+        {canEdit && <button className="btn-ghost" title="Remove" onClick={()=>setSubs(p=>p.filter(y=>y.id!==x.id))}><Icon d={ICONS.trash} color="#A8442D" /></button>}
+      </div>
+    ))}
+    {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setSubs(p=>[...p,{id:calUid(), title:"", dateText:"", venue:""}])}>+ Add Sub-Activity</button>}
+
+    <div className="panel-title" style={{marginTop:16}}>To-Do List <span className="cal-count">{done} of {todos.length} done</span></div>
     {todos.length===0 && <div className="cal-none">No tasks yet.</div>}
     {todos.map(t=>(
       <div className="plan-row" key={t.id}>
@@ -4464,7 +4493,7 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
 
     <div className="form-actions">
       <button className="btn" onClick={onCancel}>{canEdit ? "Cancel" : "Close"}</button>
-      {canEdit && <button className="btn btn-primary" onClick={()=>onSave({todos: todos.filter(t=>t.text.trim()), budget: budget.filter(b=>b.particular.trim()||Number(b.unitCost)).map(b=>({id:b.id, particular:b.particular.trim(), unit:(b.unit||"").trim(), unitCost:b.unitCost, qty:b.qty})), remarks: remarks.trim()})}>Save</button>}
+      {canEdit && <button className="btn btn-primary" onClick={()=>onSave({subs: subs.filter(x=>x.title.trim()).map(x=>({id:x.id, title:x.title.trim(), dateText:(x.dateText||"").trim(), venue:(x.venue||"").trim()})), todos: todos.filter(t=>t.text.trim()), budget: budget.filter(b=>b.particular.trim()||Number(b.unitCost)).map(b=>({id:b.id, particular:b.particular.trim(), unit:(b.unit||"").trim(), unitCost:b.unitCost, qty:b.qty})), remarks: remarks.trim()})}>Save</button>}
     </div>
   </div>);
 }
@@ -4504,12 +4533,20 @@ function CalendarDetailBody({item, themes, print}){
   rows.push(["Activity / Event", item.title], ["Month", item.month||"\u2014"], ["Date", item.dateText||"\u2014"], ["Municipality / Venue", calendarLocation(item)||"\u2014"]);
   if(t!=="arawatan") rows.push(["Category", item.category||"\u2014"]);
   rows.push(["Status", item.status||"\u2014"], ["Description", item.description||"\u2014"]);
-  const todos = item.todos||[], budget = item.budget||[];
+  const todos = item.todos||[], budget = item.budget||[], subs = item.subs||[], hist = item.history||[];
   const lines = budget.map(b => b.unitCost===undefined ? {...b, unit:"", unitCost:b.amount||0, qty:b.amount?1:0} : b);
   const totalQty = lines.reduce((n,b)=>n+(Number(b.qty)||0),0), total = lines.reduce((n,b)=>n+(Number(b.unitCost)||0)*(Number(b.qty)||0),0);
   const H = {textAlign:"left"}, R = {textAlign:"right"};
   return (<div className={print ? "" : "act-detail"}>
     <table className={cls}><tbody>{rows.map(r=><tr key={r[0]}><th style={{width:"28%", ...H}}>{r[0]}</th><td>{r[1]}</td></tr>)}</tbody></table>
+
+    {subs.length>0 && (<div>
+      <div className="panel-title" style={{marginTop:14}}>Sub-Activities</div>
+      <table className={cls}>
+        <thead><tr><th style={{width:40}}>No.</th><th style={H}>Sub-Activity</th><th style={{width:"16%", ...H}}>Date</th><th style={{width:"28%", ...H}}>Venue / Notes</th></tr></thead>
+        <tbody>{subs.map((x,i)=><tr key={x.id}><td>{i+1}</td><td>{x.title}</td><td>{x.dateText||""}</td><td>{x.venue||""}</td></tr>)}</tbody>
+      </table>
+    </div>)}
 
     <div className="panel-title" style={{marginTop:14}}>To-Do List <span className="cal-count">{todos.filter(x=>x.done).length} of {todos.length} done</span></div>
     {todos.length===0 ? <div className="cal-none">No tasks recorded.</div> : (
@@ -4530,6 +4567,14 @@ function CalendarDetailBody({item, themes, print}){
 
     <div className="panel-title" style={{marginTop:14}}>Remarks</div>
     <div style={{fontSize:13, whiteSpace:"pre-wrap"}}>{item.remarks ? item.remarks : <span className="cal-none">No remarks.</span>}</div>
+
+    {hist.length>0 && (<div>
+      <div className="panel-title" style={{marginTop:14}}>Edit History</div>
+      <table className={cls}>
+        <thead><tr><th style={{width:"24%", ...H}}>Date &amp; Time</th><th style={{width:"26%", ...H}}>What was edited</th><th style={H}>Reason</th></tr></thead>
+        <tbody>{hist.map((h,i)=><tr key={i}><td>{calWhen(h.at)}</td><td>{h.what}</td><td>{h.reason}</td></tr>)}</tbody>
+      </table>
+    </div>)}
   </div>);
 }
 
@@ -4594,6 +4639,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
   const [toDelete, setToDelete] = useState(null);
 
   const [printItem, setPrintItem] = useState(null);
+  const [pendingEdit, setPendingEdit] = useState(null);   // edit waiting for its reason
   const oneYear = filterSel(filters.year).length===1 ? filterSel(filters.year)[0] : "";
   const switchType = (k) => { setCalType(k); setFilters({}); setView("monthly"); };
   const typed = useMemo(()=>data.filter(d=>calendarTypeOf(d)===calType), [data, calType]);
@@ -4655,7 +4701,8 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
 
   const save = (f) => {
     if(modal.mode==="edit"){
-      setData(prev=>prev.map(d=> d.id===modal.item.id ? {...f, id:d.id} : d));
+      setPendingEdit({kind:"edit", f});   // ask for the reason first
+      return;
     } else {
       setData(prev=>[...prev, {...f, id:"CAL-"+Date.now()}]);
     }
@@ -4672,8 +4719,13 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
     setData(prev => prev.filter(d => d.id !== toDelete.id));
     setToDelete(null);
   };
-  const savePlan = (plan) => {
-    setData(prev=>prev.map(d=> d.id===modal.item.id ? {...d, ...plan} : d));
+  const savePlan = (plan) => setPendingEdit({kind:"plan", plan});
+  const confirmEdit = (reason) => {
+    const p = pendingEdit, id = modal.item.id;
+    const entry = {at: new Date().toISOString(), what: p.kind==="edit" ? "Activity details" : "Sub-activities, to-do, budget, remarks", reason};
+    setData(prev=>prev.map(d=> d.id===id ? {...d, ...(p.kind==="edit" ? p.f : p.plan), id:d.id, history:[...(d.history||[]), entry]} : d));
+    if(p.kind==="edit" && p.f.calendarType !== calType) setCalType(p.f.calendarType);
+    setPendingEdit(null);
     setModal(null);
   };
   const loadSeed = () => {
@@ -4727,6 +4779,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
         <div className="cal-title">{d.title} {calendarStatusPill(d.status)} {d.category && <Pill tone="teal">{d.category}</Pill>}</div>
         <div className="cal-meta"><Icon d={ICONS.pin} size={12} color="#5E6E6A" /> {calendarLocation(d)}</div>
         {d.description && <div className="cal-desc">{d.description}</div>}
+        {(d.subs||[]).length>0 && <div className="cal-subs"><b>Sub-activities:</b>{d.subs.map(x=><div key={x.id}>&bull; {x.dateText ? x.dateText + " \u2014 " : ""}{x.title}{x.venue ? " (" + x.venue + ")" : ""}</div>)}</div>}
         {(()=>{ const s = calPlanStats(d); return <div className="cal-plan">To-do: {s.total ? s.done+"/"+s.total+" done" : "none yet"} &middot; Budget: {s.amount ? calPeso(s.amount) : "not set"}</div>; })()}
         {d.remarks && <div className="cal-remarks"><b>Remarks:</b> {d.remarks}</div>}
       </div>
@@ -4860,9 +4913,10 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
         </div>
       </Modal>
     )}
+    {pendingEdit && <ReasonDialog onCancel={()=>setPendingEdit(null)} onConfirm={confirmEdit} />}
     {printItem && <CalendarActivityPrint item={printItem} themes={themes} onDone={()=>setPrintItem(null)} />}
     {modal && modal.mode==="plan" && (
-      <Modal title="To-Do, Budget & Remarks" onClose={()=>setModal(null)}>
+      <Modal title="Sub-Activities, To-Do, Budget & Remarks" onClose={()=>setModal(null)}>
         <CalendarPlanForm item={modal.item} canEdit={isAdmin} onCancel={()=>setModal(null)} onSave={savePlan} />
       </Modal>
     )}
