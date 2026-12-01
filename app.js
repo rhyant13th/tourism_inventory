@@ -43,7 +43,9 @@ const ADMIN_EMAILS = ["rhyant13th@gmail.com"];
 
 // Logo picture files (replace the PNG in assets/, keep the same file name)
 // ---------- ANALYTICS REPORTS (new tab) ----------
-const PGO_LOGO_URI = "assets/seal-report.png";
+const PGO_LOGO_URI = "assets/seal-report.png";          // LEFT logo of the print heading (replace this file to change it)
+const PRINT_LOGO_RIGHT_URI = "assets/logo-right.png";    // RIGHT logo of the print heading (add this file; hidden if missing)
+function PrintLogoRight(){ return <img className="prh-right" src={PRINT_LOGO_RIGHT_URI} alt="Logo" onError={(e)=>{ e.target.style.display="none"; }} />; }
 const PGO_LOGO_HEADER_URI = "assets/seal-header.png";
 const PGO_LOGO_LOGIN_URI = "assets/seal-login.png";
 
@@ -4250,6 +4252,7 @@ function DirectorySection({data: rawData, setData, isAdmin, categories: savedCat
             <div className="prh-l3">Provincial Tourism, Culture and Arts Division</div>
             <div className="prh-l4">Planning Development, Data Banking and Administrative Section</div>
           </div>
+          <PrintLogoRight />
         </div>
         <div className="dir-title-block">
           <h3 className="dir-title">{printTitle}</h3>
@@ -4297,16 +4300,45 @@ const emptyCalendarEvent = {
   municipality: "", locationNote: "", category: "Festival", status: "Scheduled", description: "",
 };
 
+function calIso(y,m,d){ const dt = new Date(y,m,d); if(isNaN(dt) || dt.getMonth()!==m) return ""; return y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0"); }
+function calComposeDate(from,to){
+  if(!from) return "";
+  const [fy,fm,fd] = from.split("-").map(Number);
+  if(!to || to===from) return String(fd);
+  const [ty,tm,td] = to.split("-").map(Number);
+  return (ty===fy && tm===fm) ? fd+"-"+td : fd+" - "+CALENDAR_MONTHS[tm-1].slice(0,3)+" "+td;
+}
+// Old records only have the typed Date text; turn plain numbers ("18-20") into picker dates.
+function calWithDates(base, fallbackYear){
+  if(base.dateFrom!==undefined) return base;
+  const txt = String(base.dateText||""), mi = CALENDAR_MONTHS.indexOf(base.month);
+  if(mi<0 || !/^[\d\s,\-\u2013&]+$/.test(txt) || !/\d/.test(txt)) return {...base, dateFrom:"", dateTo:""};
+  const y = parseInt(base.year,10) || parseInt(fallbackYear,10) || new Date().getFullYear();
+  const n = txt.match(/\d{1,2}/g), a = parseInt(n[0],10), b = parseInt(n[n.length-1],10);
+  const from = calIso(y,mi,a), to = b>a ? calIso(y,mi,b) : "";
+  return {...base, dateFrom: from, dateTo: to};
+}
+
 function CalendarForm({initial, onCancel, onSave, calType, defaultYear, categories, onAddCategory, onRenameCategory, onDeleteCategory, categoryUsage}){
-  const [f, setF] = useState(() => initial
+  const [f, setF] = useState(() => calWithDates(initial
     ? {...initial, calendarType: calendarTypeOf(initial)}
     : {...emptyCalendarEvent, calendarType: calType, year: defaultYear || emptyCalendarEvent.year,
-       month: calType==="arawatan" ? "November" : "", category: calType==="arawatan" ? "" : "Festival"});
+       month: calType==="arawatan" ? "November" : "", category: calType==="arawatan" ? "" : "Festival"}, defaultYear));
   const type = f.calendarType;
   const set = (k) => (e) => {
     const v = e && e.target ? e.target.value : e;
     setF(prev=>({...prev, [k]: v}));
   };
+  const setDates = (from, to) => setF(prev => {
+    const n = {...prev, dateFrom: from, dateTo: to};
+    if(from){
+      const [y,m] = from.split("-").map(Number);
+      n.month = CALENDAR_MONTHS[m-1];
+      if(prev.calendarType!=="provincial") n.year = String(y);
+      n.dateText = calComposeDate(from, to);
+    }
+    return n;
+  });
   const setType = (e) => {
     const v = e.target.value;
     setF(prev=>({...prev, calendarType: v,
@@ -4345,8 +4377,10 @@ function CalendarForm({initial, onCancel, onSave, calType, defaultYear, categori
           {CALENDAR_MONTHS.map(m=><option key={m} value={m}>{m}</option>)}
         </select>
       </Field>
+      <Field label="Date From"><input type="date" value={f.dateFrom||""} onChange={e=>setDates(e.target.value, (f.dateTo && f.dateTo>=e.target.value) ? f.dateTo : "")} /></Field>
+      <Field label="Date To (if more than one day)"><input type="date" min={f.dateFrom||undefined} value={f.dateTo||""} disabled={!f.dateFrom} onChange={e=>setDates(f.dateFrom, e.target.value)} /></Field>
       <div style={{gridColumn:"1 / -1"}}>
-        <Field label="Date"><input type="text" value={f.dateText} onChange={set("dateText")} placeholder="e.g. 18-20, 27, Tentative, Whole month, 1st week" /></Field>
+        <Field label="Date as shown in the calendar"><input type="text" value={f.dateText} onChange={set("dateText")} placeholder="Filled in by the date picker, or type e.g. Tentative, Whole month, 1st week" /></Field>
       </div>
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Name of Activity / Event" required><input type="text" value={f.title} onChange={set("title")} placeholder={type==="arawatan" ? "e.g. Grand Parade" : "e.g. Dugoy Festival"} /></Field>
@@ -4415,7 +4449,7 @@ function calDayRange(d){
   const m = String(d.dateText||"").match(/\d{1,2}/g);
   if(!m) return null;
   const a = parseInt(m[0],10), b = parseInt(m[m.length-1],10);
-  return a>=1 && a<=31 ? [a, Math.max(a, b<=31 ? b : a)] : null;
+  return a>=1 && a<=31 ? [a, b<a ? 31 : (b<=31 ? b : a)] : null;
 }
 const calUid = () => "T" + Date.now() + Math.floor(Math.random()*1000);
 
@@ -4453,12 +4487,12 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
     {subs.map(x=>(
       <div className="plan-row" key={x.id}>
         <input type="text" value={x.title} disabled={!canEdit} onChange={e=>upS(x.id,"title",e.target.value)} placeholder="Sub-activity (e.g. Pageant)" />
-        <input type="text" style={{flex:"0 0 110px"}} value={x.dateText||""} disabled={!canEdit} onChange={e=>upS(x.id,"dateText",e.target.value)} placeholder="Date (e.g. 7)" />
+        <input type="date" style={{flex:"0 0 150px"}} value={x.date||""} disabled={!canEdit} title={x.dateText && !x.date ? "Current: " + x.dateText : ""} onChange={e=>setSubs(p=>p.map(y=>y.id===x.id ? {...y, date:e.target.value, dateText:e.target.value ? formatDateDisplay(e.target.value) : ""} : y))} />
         <input type="text" style={{flex:"0 0 170px"}} value={x.venue||""} disabled={!canEdit} onChange={e=>upS(x.id,"venue",e.target.value)} placeholder="Venue / notes" />
         {canEdit && <button className="btn-ghost" title="Remove" onClick={()=>setSubs(p=>p.filter(y=>y.id!==x.id))}><Icon d={ICONS.trash} color="#A8442D" /></button>}
       </div>
     ))}
-    {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setSubs(p=>[...p,{id:calUid(), title:"", dateText:"", venue:""}])}>+ Add Sub-Activity</button>}
+    {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setSubs(p=>[...p,{id:calUid(), title:"", date:"", dateText:"", venue:""}])}>+ Add Sub-Activity</button>}
 
     <div className="panel-title" style={{marginTop:16}}>To-Do List <span className="cal-count">{done} of {todos.length} done</span></div>
     {todos.length===0 && <div className="cal-none">No tasks yet.</div>}
@@ -4493,7 +4527,7 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
 
     <div className="form-actions">
       <button className="btn" onClick={onCancel}>{canEdit ? "Cancel" : "Close"}</button>
-      {canEdit && <button className="btn btn-primary" onClick={()=>onSave({subs: subs.filter(x=>x.title.trim()).map(x=>({id:x.id, title:x.title.trim(), dateText:(x.dateText||"").trim(), venue:(x.venue||"").trim()})), todos: todos.filter(t=>t.text.trim()), budget: budget.filter(b=>b.particular.trim()||Number(b.unitCost)).map(b=>({id:b.id, particular:b.particular.trim(), unit:(b.unit||"").trim(), unitCost:b.unitCost, qty:b.qty})), remarks: remarks.trim()})}>Save</button>}
+      {canEdit && <button className="btn btn-primary" onClick={()=>onSave({subs: subs.filter(x=>x.title.trim()).map(x=>({id:x.id, title:x.title.trim(), date:x.date||"", dateText:(x.dateText||"").trim(), venue:(x.venue||"").trim()})), todos: todos.filter(t=>t.text.trim()), budget: budget.filter(b=>b.particular.trim()||Number(b.unitCost)).map(b=>({id:b.id, particular:b.particular.trim(), unit:(b.unit||"").trim(), unitCost:b.unitCost, qty:b.qty})), remarks: remarks.trim()})}>Save</button>}
     </div>
   </div>);
 }
@@ -4602,6 +4636,7 @@ function CalendarActivityPrint({item, themes, onDone}){
           <div className="prh-l3">Provincial Tourism, Culture and Arts Division</div>
           <div className="prh-l4">Planning Development, Data Banking and Administrative Section</div>
         </div>
+        <PrintLogoRight />
       </div>
       <div className="dir-title-block"><h3 className="dir-title">Activity Details Form</h3></div>
       <CalendarDetailBody item={item} themes={themes} print />
@@ -5782,6 +5817,7 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
           <div className="prh-l3">Provincial Tourism, Culture and Arts Division</div>
           <div className="prh-l4">Planning Development, Data Banking and Administrative Section</div>
         </div>
+        <PrintLogoRight />
       </div>
       <div className="dir-title-block">
         <h3 className="dir-title">{title}</h3>
@@ -6196,6 +6232,7 @@ function AnalyticsSection({establishments, attractions, cbtos, protectedAreas, p
         <div className="prh-l3">Provincial Tourism, Culture and Arts Division</div>
         <div className="prh-l4">Planning Development, Data Banking and Administrative Section</div>
       </div>
+      <PrintLogoRight />
     </div>
 
     <div className="ar-noprint ar-pills">
