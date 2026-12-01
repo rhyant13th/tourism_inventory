@@ -45,7 +45,34 @@ const ADMIN_EMAILS = ["rhyant13th@gmail.com"];
 // ---------- ANALYTICS REPORTS (new tab) ----------
 const PGO_LOGO_URI = "assets/seal-report.png";          // LEFT logo of the print heading (replace this file to change it)
 const PRINT_LOGO_RIGHT_URI = "assets/logo-right.png";    // RIGHT logo of the print heading (add this file; hidden if missing)
-function PrintLogoRight(){ return <img className="prh-right" src={PRINT_LOGO_RIGHT_URI} alt="Logo" onError={(e)=>{ e.target.style.display="none"; }} />; }
+let PRINT_LOGOS = {left:"", right:""};   // set from the saved "Print Logos" (see App)
+function PrintLogoLeft(){ return <img src={PRINT_LOGOS.left || PGO_LOGO_URI} alt="Left logo" onError={(e)=>{ e.target.style.display="none"; }} />; }
+function PrintLogoRight(){ return <img className="prh-right" src={PRINT_LOGOS.right || PRINT_LOGO_RIGHT_URI} alt="Right logo" onError={(e)=>{ e.target.style.display="none"; }} />; }
+function readLogoFile(file, cb){
+  const r = new FileReader();
+  r.onload = () => { const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 240/Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); cb(c.toDataURL("image/png")); };
+    img.src = r.result; };
+  r.readAsDataURL(file);
+}
+function PrintLogosDialog({logos, onChange, onClose}){
+  const pick = (side) => (e) => { const f = e.target.files && e.target.files[0]; if(f) readLogoFile(f, d => onChange({...logos, [side]: d})); e.target.value = ""; };
+  const box = (side, label, fallback) => (<div style={{flex:"1 1 200px", textAlign:"center"}}>
+    <div style={{fontWeight:700, fontSize:13, marginBottom:6}}>{label}</div>
+    <div style={{height:110, display:"flex", alignItems:"center", justifyContent:"center", border:"1px dashed #9AA8A4", borderRadius:8, marginBottom:8}}>
+      <img src={logos[side] || fallback} alt="" style={{maxHeight:100, maxWidth:"90%"}} onError={(e)=>{ e.target.style.display="none"; }} />
+    </div>
+    <label className="btn btn-outline-teal btn-sm" style={{cursor:"pointer"}}>Choose picture<input type="file" accept="image/*" style={{display:"none"}} onChange={pick(side)} /></label>
+    {logos[side] && <button className="btn btn-sm" style={{marginLeft:6}} onClick={()=>onChange({...logos, [side]:""})}>Remove</button>}
+  </div>);
+  return (<Modal title="Print Logos (heading of all print forms)" onClose={onClose}>
+    <div style={{display:"flex", gap:16, flexWrap:"wrap"}}>{box("left","Left logo",PGO_LOGO_URI)}{box("right","Right logo",PRINT_LOGO_RIGHT_URI)}</div>
+    <p className="cell-sub" style={{marginTop:12}}>The logos appear on the left and right of the heading of every print form. Press <b>Save</b> on the main toolbar afterwards to keep them.</p>
+    <div className="form-actions"><button className="btn btn-primary" onClick={onClose}>Done</button></div>
+  </Modal>);
+}
 const PGO_LOGO_HEADER_URI = "assets/seal-header.png";
 const PGO_LOGO_LOGIN_URI = "assets/seal-login.png";
 
@@ -1553,7 +1580,7 @@ function withTimeout(promise, ms, label){
   ]);
 }
 
-async function saveInventoryToCloud(establishments, attractions, cbtos, officers, calendar, directoryCategories, arawatanThemes, protectedAreas, paOptions, calendarCategories){
+async function saveInventoryToCloud(establishments, attractions, cbtos, officers, calendar, directoryCategories, arawatanThemes, protectedAreas, paOptions, calendarCategories, printLogos){
   await withTimeout(CLOUD_DOC().set({
     establishments, attractions, cbtos: cbtos||[], officers: officers||[], calendar: calendar||[],
     directoryCategories: (directoryCategories && directoryCategories.length) ? directoryCategories : DIRECTORY_CATEGORIES,
@@ -1561,6 +1588,7 @@ async function saveInventoryToCloud(establishments, attractions, cbtos, officers
     protectedAreas: protectedAreas || [],
     paOptions: paOptions || {},
     calendarCategories: (calendarCategories && calendarCategories.length) ? calendarCategories : CALENDAR_CATEGORIES,
+    printLogos: printLogos || {left:"", right:""},
     updatedAt: new Date().toISOString(),
   }), 15000, "Saving");
 }
@@ -2335,7 +2363,8 @@ function buildEstablishmentFormHTML(item){
   @page { size: A4 portrait; margin: 10mm; }
   *{ box-sizing:border-box; }
   body{ font-family: Arial, Helvetica, sans-serif; font-size: 9.5pt; color:#000; margin:0; }
-  .hd{ text-align:center; line-height:1.3; margin-bottom:6px; }
+  .hd{ display:flex; align-items:center; justify-content:center; gap:12px; text-align:center; line-height:1.3; margin-bottom:6px; }
+  .hd .ht{ flex:1; } .hd .lg{ width:64px; height:64px; object-fit:contain; flex:none; }
   .hd .t1{ font-size:9pt; } .hd .t2{ font-size:13pt; font-weight:700; margin-top:2px; }
   .sec{ background:#e5e7eb; border:1px solid #000; font-weight:700; padding:2px 6px; margin:8px 0 4px; font-size:9.5pt; text-transform:uppercase; }
   .row{ display:flex; gap:10px; margin-bottom:3px; }
@@ -2355,8 +2384,12 @@ function buildEstablishmentFormHTML(item){
   .sec, .row, table, .sig, .opt{ break-inside: avoid; }
 </style></head><body>
 <div class="hd">
-  <div class="t1">Province of Occidental Mindoro &mdash; Provincial Tourism, Culture and Arts Division</div>
-  <div class="t2">TOURISM ENTERPRISE INSPECTION FORM</div>
+  <img class="lg" src="${esc(PRINT_LOGOS.left || new URL(PGO_LOGO_URI, location.href).href)}" onerror="this.style.visibility='hidden'" />
+  <div class="ht">
+    <div class="t1">Province of Occidental Mindoro &mdash; Provincial Tourism, Culture and Arts Division</div>
+    <div class="t2">TOURISM ENTERPRISE INSPECTION FORM</div>
+  </div>
+  <img class="lg" src="${esc(PRINT_LOGOS.right || new URL(PRINT_LOGO_RIGHT_URI, location.href).href)}" onerror="this.style.visibility='hidden'" />
 </div>
 
 ${sec("A. Enterprise Information")}
@@ -4245,7 +4278,7 @@ function DirectorySection({data: rawData, setData, isAdmin, categories: savedCat
     {printing && notedBy && ReactDOM.createPortal(
       <div className="dir-print-root">
         <div className="print-report-header">
-          <img src={PGO_LOGO_URI} alt="Official Seal of the Province of Occidental Mindoro" />
+          <PrintLogoLeft />
           <div className="prh-text">
             <div className="prh-l1">Republic of the Philippines</div>
             <div className="prh-l2">Provincial Government of Occidental Mindoro</div>
@@ -4629,7 +4662,7 @@ function CalendarActivityPrint({item, themes, onDone}){
   return ReactDOM.createPortal(
     <div className="dir-print-root">
       <div className="print-report-header">
-        <img src={PGO_LOGO_URI} alt="Official Seal of the Province of Occidental Mindoro" />
+        <PrintLogoLeft />
         <div className="prh-text">
           <div className="prh-l1">Republic of the Philippines</div>
           <div className="prh-l2">Provincial Government of Occidental Mindoro</div>
@@ -5810,7 +5843,7 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
   return ReactDOM.createPortal(
     <div className={"dir-print-root" + (dense ? " rec-dense" : "")}>
       <div className="print-report-header">
-        <img src={PGO_LOGO_URI} alt="Official Seal of the Province of Occidental Mindoro" />
+        <PrintLogoLeft />
         <div className="prh-text">
           <div className="prh-l1">Republic of the Philippines</div>
           <div className="prh-l2">Provincial Government of Occidental Mindoro</div>
@@ -5848,8 +5881,9 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
  * BACKUP TOOLBAR: Excel backup / restore buttons above each screen.
  */
 
-function BackupToolbar({ establishments, attractions, setEstablishments, setAttractions, protectedAreas, setProtectedAreas, cloudStatus, lastSaved, cloudError, onSave, isAdmin }){
+function BackupToolbar({ establishments, attractions, setEstablishments, setAttractions, protectedAreas, setProtectedAreas, cloudStatus, lastSaved, cloudError, onSave, isAdmin, printLogos, setPrintLogos }){
   const fileRef = useRef(null);
+  const [logoDlg, setLogoDlg] = useState(false);
 
   const handleExport = () => {
     if (!isAdmin) {
@@ -5937,6 +5971,8 @@ function BackupToolbar({ establishments, attractions, setEstablishments, setAttr
     {isAdmin && (
       <button className="btn btn-primary" onClick={onSave} disabled={cloudStatus==="saving"}><Icon d={ICONS.download} size={14} color="#fff" /> {cloudStatus==="saving" ? "Saving…" : "Save"}</button>
     )}
+    {isAdmin && <button className="btn btn-outline-teal" onClick={()=>setLogoDlg(true)}>Print Logos</button>}
+    {logoDlg && <PrintLogosDialog logos={printLogos || {left:"",right:""}} onChange={setPrintLogos} onClose={()=>setLogoDlg(false)} />}
     {isAdmin && (
       <button className="btn btn-outline-teal" onClick={handleExport}><Icon d={ICONS.download} size={14} color="#1C6B6E" /> Download Excel Backup</button>
     )}
@@ -6225,7 +6261,7 @@ function AnalyticsSection({establishments, attractions, cbtos, protectedAreas, p
 
   return (<div className="analytics-report">
     <div className="print-report-header">
-      <img src={PGO_LOGO_URI} alt="Official Seal of the Province of Occidental Mindoro" />
+      <PrintLogoLeft />
       <div className="prh-text">
         <div className="prh-l1">Republic of the Philippines</div>
         <div className="prh-l2">Provincial Government of Occidental Mindoro</div>
@@ -6338,6 +6374,8 @@ function App(){
   const [protectedAreas, setProtectedAreas] = useState([]);
   const [paOptions, setPaOptions] = useState({});
   const [calCategories, setCalCategories] = useState(CALENDAR_CATEGORIES);
+  const [printLogos, setPrintLogos] = useState({left:"", right:""});
+  PRINT_LOGOS = printLogos;
   const [cloudStatus, setCloudStatus] = useState("loading");
   const [lastSaved, setLastSaved] = useState(null);
   const [cloudError, setCloudError] = useState("");
@@ -6372,6 +6410,7 @@ function App(){
         setCalendarEvents(Array.isArray(data.calendar) ? data.calendar : []);
         if(Array.isArray(data.directoryCategories) && data.directoryCategories.length) setDirCategories(data.directoryCategories);
         if(data.arawatanThemes && typeof data.arawatanThemes === "object") setArawatanThemes(data.arawatanThemes);
+        if(data.printLogos && typeof data.printLogos === "object") setPrintLogos({left: data.printLogos.left||"", right: data.printLogos.right||""});
         if(Array.isArray(data.calendarCategories) && data.calendarCategories.length) setCalCategories(data.calendarCategories);
         const loadedPa = Array.isArray(data.protectedAreas) ? data.protectedAreas : [];
         const hadOperational = loadedPa.some(d => d && Object.prototype.hasOwnProperty.call(d, "operational"));
@@ -6389,7 +6428,7 @@ function App(){
     return () => { cancelled = true; };
   }, [user]);
 
-  const makeSnapshot = () => JSON.stringify([establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories]);
+  const makeSnapshot = () => JSON.stringify([establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories, printLogos]);
 
   // AUTO-SAVE: about 1.5 seconds after any change (add / edit / delete / Excel upload / added choices)
   // the admin's data is saved to the cloud automatically. The Save button still works as before.
@@ -6403,7 +6442,7 @@ function App(){
       savingRef.current = true;
       setCloudStatus("saving");
       try {
-        await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories);
+        await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories, printLogos);
         baselineRef.current = snap;
         setLastSaved(new Date().toISOString());
         setCloudStatus("idle");
@@ -6417,14 +6456,14 @@ function App(){
       }
     }, 1500);
     return () => clearTimeout(t);
-  }, [cloudLoaded, isAdmin, saveTick, establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories]);
+  }, [cloudLoaded, isAdmin, saveTick, establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories, printLogos]);
 
   const handleSave = async () => {
     if (!isAdmin) return;
     setCloudStatus("saving");
     try {
       const snap = makeSnapshot();
-      await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories);
+      await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories, printLogos);
       baselineRef.current = snap;
       setLastSaved(new Date().toISOString());
       setCloudStatus("idle");
@@ -6511,7 +6550,7 @@ function App(){
       setEstablishments={setEstablishments} setAttractions={setAttractions}
       protectedAreas={protectedAreas} setProtectedAreas={setProtectedAreas}
       cloudStatus={cloudStatus} lastSaved={lastSaved} cloudError={cloudError} onSave={handleSave}
-      isAdmin={isAdmin}
+      isAdmin={isAdmin} printLogos={printLogos} setPrintLogos={setPrintLogos}
     />
 
     {tab === "establishments" && (
