@@ -1551,13 +1551,14 @@ function withTimeout(promise, ms, label){
   ]);
 }
 
-async function saveInventoryToCloud(establishments, attractions, cbtos, officers, calendar, directoryCategories, arawatanThemes, protectedAreas, paOptions){
+async function saveInventoryToCloud(establishments, attractions, cbtos, officers, calendar, directoryCategories, arawatanThemes, protectedAreas, paOptions, calendarCategories){
   await withTimeout(CLOUD_DOC().set({
     establishments, attractions, cbtos: cbtos||[], officers: officers||[], calendar: calendar||[],
     directoryCategories: (directoryCategories && directoryCategories.length) ? directoryCategories : DIRECTORY_CATEGORIES,
     arawatanThemes: arawatanThemes || {},
     protectedAreas: protectedAreas || [],
     paOptions: paOptions || {},
+    calendarCategories: (calendarCategories && calendarCategories.length) ? calendarCategories : CALENDAR_CATEGORIES,
     updatedAt: new Date().toISOString(),
   }), 15000, "Saving");
 }
@@ -4296,7 +4297,7 @@ const emptyCalendarEvent = {
   municipality: "", locationNote: "", category: "Festival", status: "Scheduled", description: "",
 };
 
-function CalendarForm({initial, onCancel, onSave, calType, defaultYear}){
+function CalendarForm({initial, onCancel, onSave, calType, defaultYear, categories, onAddCategory, onRenameCategory, onDeleteCategory, categoryUsage}){
   const [f, setF] = useState(() => initial
     ? {...initial, calendarType: calendarTypeOf(initial)}
     : {...emptyCalendarEvent, calendarType: calType, year: defaultYear || emptyCalendarEvent.year,
@@ -4358,11 +4359,9 @@ function CalendarForm({initial, onCancel, onSave, calType, defaultYear}){
       </Field>
       <Field label="Other Location Details"><input type="text" value={f.locationNote} onChange={set("locationNote")} placeholder="e.g. San Jose & Sta. Cruz (optional)" /></Field>
       {type!=="arawatan" && (
-        <Field label="Category">
-          <select value={f.category} onChange={set("category")}>
-            {CALENDAR_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
-          </select>
-        </Field>
+        <SelectWithAdd label="Category" value={f.category} onChange={(v)=>setF(prev=>({...prev, category: v}))}
+          options={categories} onAddOption={onAddCategory} addLabel="Add Category" placeholder="Select category"
+          onRenameOption={onRenameCategory} onDeleteOption={onDeleteCategory} usage={categoryUsage} />
       )}
       <Field label="Status">
         <select value={f.status} onChange={set("status")}>
@@ -4405,10 +4404,11 @@ function ArawatanThemeForm({initialYear, initialTheme, lockYear, onCancel, onSav
 
 // ---- Activity plan: to-do list, budget and remarks (saved inside each calendar record) ----
 const calPeso = n => "\u20B1" + (Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:2, maximumFractionDigits:2});
+function calLineTotal(b){ return b.unitCost!==undefined ? (Number(b.unitCost)||0)*(Number(b.qty)||0) : (Number(b.amount)||0); }
 function calPlanStats(d){
   const todos = d.todos||[], budget = d.budget||[];
   return { total: todos.length, done: todos.filter(t=>t.done).length,
-    amount: budget.reduce((n,b)=>n+(Number(b.amount)||0),0), hasRemarks: !!String(d.remarks||"").trim() };
+    amount: budget.reduce((n,b)=>n+calLineTotal(b),0), hasRemarks: !!String(d.remarks||"").trim() };
 }
 // First and last day numbers found in the Date text ("18-20" -> [18,20]; "Tentative" -> null).
 function calDayRange(d){
@@ -4421,11 +4421,11 @@ const calUid = () => "T" + Date.now() + Math.floor(Math.random()*1000);
 
 function CalendarPlanForm({item, canEdit, onCancel, onSave}){
   const [todos, setTodos] = useState(item.todos||[]);
-  const [budget, setBudget] = useState(item.budget||[]);
+  const [budget, setBudget] = useState((item.budget||[]).map(b=> b.unitCost===undefined ? {...b, unit:"", unitCost: b.amount||"", qty: b.amount ? 1 : ""} : b));
   const [remarks, setRemarks] = useState(item.remarks||"");
   const upT = (id, k, v) => setTodos(p=>p.map(t=>t.id===id ? {...t, [k]:v} : t));
   const upB = (id, k, v) => setBudget(p=>p.map(b=>b.id===id ? {...b, [k]:v} : b));
-  const total = budget.reduce((n,b)=>n+(Number(b.amount)||0),0);
+  const total = budget.reduce((n,b)=>n+calLineTotal(b),0);
   const done = todos.filter(t=>t.done).length;
   return (<div>
     <div style={{fontSize:13, marginBottom:10}}><b>{item.title}</b> <span className="cell-sub">{item.month}{item.dateText ? " " + item.dateText : ""}{item.year ? ", " + item.year : ""} &middot; {calendarLocation(item)}</span></div>
@@ -4444,22 +4444,25 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
 
     <div className="panel-title" style={{marginTop:16}}>Budgetary Requirement <span className="cal-count">Total {calPeso(total)}</span></div>
     {budget.length===0 && <div className="cal-none">No budget items yet.</div>}
+    {budget.length>0 && <div className="plan-row plan-head"><span style={{flex:"1 1 auto"}}>Particulars</span><span style={{width:100}}>Unit of Issue</span><span style={{width:110}}>Unit Cost</span><span style={{width:70}}>Qty</span><span style={{width:120}}>Total Cost</span>{canEdit && <span style={{width:30}}></span>}</div>}
     {budget.map(b=>(
       <div className="plan-row" key={b.id}>
         <input type="text" value={b.particular} disabled={!canEdit} onChange={e=>upB(b.id,"particular",e.target.value)} placeholder="Particulars (e.g. Sound system, Meals)" />
-        <input type="number" min="0" step="0.01" style={{maxWidth:130}} value={b.amount} disabled={!canEdit} onChange={e=>upB(b.id,"amount",e.target.value)} placeholder="Amount" />
-        <input type="text" style={{maxWidth:170}} value={b.source||""} disabled={!canEdit} onChange={e=>upB(b.id,"source",e.target.value)} placeholder="Source of fund" />
+        <input type="text" style={{flex:"0 0 100px"}} value={b.unit||""} disabled={!canEdit} onChange={e=>upB(b.id,"unit",e.target.value)} placeholder="pc, pax, set" />
+        <input type="number" min="0" step="0.01" style={{flex:"0 0 110px"}} value={b.unitCost} disabled={!canEdit} onChange={e=>upB(b.id,"unitCost",e.target.value)} placeholder="0.00" />
+        <input type="number" min="0" step="any" style={{flex:"0 0 70px"}} value={b.qty} disabled={!canEdit} onChange={e=>upB(b.id,"qty",e.target.value)} placeholder="0" />
+        <div className="plan-total">{calPeso(calLineTotal(b))}</div>
         {canEdit && <button className="btn-ghost" title="Remove" onClick={()=>setBudget(p=>p.filter(x=>x.id!==b.id))}><Icon d={ICONS.trash} color="#A8442D" /></button>}
       </div>
     ))}
-    {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setBudget(p=>[...p,{id:calUid(), particular:"", amount:"", source:""}])}>+ Add Budget Item</button>}
+    {canEdit && <button className="btn btn-outline-teal btn-sm" onClick={()=>setBudget(p=>[...p,{id:calUid(), particular:"", unit:"", unitCost:"", qty:""}])}>+ Add Budget Item</button>}
 
     <div className="panel-title" style={{marginTop:16}}>Remarks</div>
     <textarea rows={3} style={{width:"100%"}} value={remarks} disabled={!canEdit} onChange={e=>setRemarks(e.target.value)} placeholder="Notes, updates, issues or reminders for this activity" />
 
     <div className="form-actions">
       <button className="btn" onClick={onCancel}>{canEdit ? "Cancel" : "Close"}</button>
-      {canEdit && <button className="btn btn-primary" onClick={()=>onSave({todos: todos.filter(t=>t.text.trim()), budget: budget.filter(b=>b.particular.trim()||Number(b.amount)), remarks: remarks.trim()})}>Save</button>}
+      {canEdit && <button className="btn btn-primary" onClick={()=>onSave({todos: todos.filter(t=>t.text.trim()), budget: budget.filter(b=>b.particular.trim()||Number(b.unitCost)).map(b=>({id:b.id, particular:b.particular.trim(), unit:(b.unit||"").trim(), unitCost:b.unitCost, qty:b.qty})), remarks: remarks.trim()})}>Save</button>}
     </div>
   </div>);
 }
@@ -4496,8 +4499,19 @@ function calendarStatusPill(status){
   return <Pill tone={tone}>{status}</Pill>;
 }
 
-function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThemes}){
+function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThemes, categories, setCategories}){
   const themes = arawatanThemes || {};
+  const cats = (categories && categories.length) ? categories : CALENDAR_CATEGORIES;
+  const addCat = (n) => setCategories && setCategories(prev => { const cur = (prev && prev.length) ? prev : CALENDAR_CATEGORIES; return cur.some(c=>c.toLowerCase()===n.toLowerCase()) ? cur : [...cur, n]; });
+  const renameCat = (o, n) => {
+    if(!n) return "Please type a name.";
+    if(cats.some(c=>c!==o && c.toLowerCase()===n.toLowerCase())) return "That category already exists.";
+    setCategories(cats.map(c=>c===o ? n : c));
+    setData(prev=>prev.map(d=>d.category===o ? {...d, category:n} : d));
+    return "";
+  };
+  const catUsage = (o) => data.filter(d=>d.category===o).length;
+  const delCat = (o) => { const u = catUsage(o); if(u) return "Cannot delete: " + u + " activit" + (u===1 ? "y uses" : "ies use") + " this category."; setCategories(cats.filter(c=>c!==o)); return ""; };
   const [calType, setCalType] = useState("tourism");
   const [view, setView] = useState("monthly");
   const [printing, setPrinting] = useState(false);
@@ -4513,9 +4527,9 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
     year: [...new Set([...typed.map(d=>d.year), ...(calType==="arawatan" ? Object.keys(themes) : [])].filter(Boolean))].sort((a,b)=>String(b).localeCompare(String(a))),
     month: CALENDAR_MONTHS,
     municipality: CALENDAR_LOCATIONS,
-    category: CALENDAR_CATEGORIES,
+    category: cats,
     status: CALENDAR_STATUSES,
-  }), [typed, themes, calType]);
+  }), [typed, themes, calType, cats]);
 
   const filtered = useMemo(()=>typed.filter(d=>{
     if(filters.title){
@@ -4751,7 +4765,8 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
     {printing && <RecordsPrintReport {...buildCalendarPrint(filtered, filters, calType, themes)} onDone={()=>setPrinting(false)} />}
     {modal && isAdmin && (modal.mode==="edit" || modal.mode==="add") && (
       <Modal title={(modal.mode==="edit" ? "Edit Activity" : "Add Activity") + " — " + CALENDAR_TYPE_LABEL[modal.item ? calendarTypeOf(modal.item) : calType]} onClose={()=>setModal(null)}>
-        <CalendarForm initial={modal.item} onCancel={()=>setModal(null)} onSave={save} calType={calType} defaultYear={oneYear} />
+        <CalendarForm initial={modal.item} onCancel={()=>setModal(null)} onSave={save} calType={calType} defaultYear={oneYear}
+          categories={cats} onAddCategory={addCat} onRenameCategory={renameCat} onDeleteCategory={delCat} categoryUsage={catUsage} />
       </Modal>
     )}
     {modal && isAdmin && modal.mode==="theme" && (
@@ -6144,6 +6159,7 @@ function App(){
   const [arawatanThemes, setArawatanThemes] = useState({});
   const [protectedAreas, setProtectedAreas] = useState([]);
   const [paOptions, setPaOptions] = useState({});
+  const [calCategories, setCalCategories] = useState(CALENDAR_CATEGORIES);
   const [cloudStatus, setCloudStatus] = useState("loading");
   const [lastSaved, setLastSaved] = useState(null);
   const [cloudError, setCloudError] = useState("");
@@ -6178,6 +6194,7 @@ function App(){
         setCalendarEvents(Array.isArray(data.calendar) ? data.calendar : []);
         if(Array.isArray(data.directoryCategories) && data.directoryCategories.length) setDirCategories(data.directoryCategories);
         if(data.arawatanThemes && typeof data.arawatanThemes === "object") setArawatanThemes(data.arawatanThemes);
+        if(Array.isArray(data.calendarCategories) && data.calendarCategories.length) setCalCategories(data.calendarCategories);
         const loadedPa = Array.isArray(data.protectedAreas) ? data.protectedAreas : [];
         const hadOperational = loadedPa.some(d => d && Object.prototype.hasOwnProperty.call(d, "operational"));
         setProtectedAreas(loadedPa.map(d => { const { operational, ...rest } = d; return rest; }));   // Operational Status removed
@@ -6194,7 +6211,7 @@ function App(){
     return () => { cancelled = true; };
   }, [user]);
 
-  const makeSnapshot = () => JSON.stringify([establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions]);
+  const makeSnapshot = () => JSON.stringify([establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories]);
 
   // AUTO-SAVE: about 1.5 seconds after any change (add / edit / delete / Excel upload / added choices)
   // the admin's data is saved to the cloud automatically. The Save button still works as before.
@@ -6208,7 +6225,7 @@ function App(){
       savingRef.current = true;
       setCloudStatus("saving");
       try {
-        await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions);
+        await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories);
         baselineRef.current = snap;
         setLastSaved(new Date().toISOString());
         setCloudStatus("idle");
@@ -6222,14 +6239,14 @@ function App(){
       }
     }, 1500);
     return () => clearTimeout(t);
-  }, [cloudLoaded, isAdmin, saveTick, establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions]);
+  }, [cloudLoaded, isAdmin, saveTick, establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories]);
 
   const handleSave = async () => {
     if (!isAdmin) return;
     setCloudStatus("saving");
     try {
       const snap = makeSnapshot();
-      await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions);
+      await saveInventoryToCloud(establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories);
       baselineRef.current = snap;
       setLastSaved(new Date().toISOString());
       setCloudStatus("idle");
@@ -6338,7 +6355,7 @@ function App(){
       <DirectorySection data={officers} setData={setOfficers} isAdmin={isAdmin} categories={dirCategories} setCategories={setDirCategories} />
     )}
     {tab === "calendar" && (
-      <CalendarSection data={calendarEvents} setData={setCalendarEvents} isAdmin={isAdmin} arawatanThemes={arawatanThemes} setArawatanThemes={setArawatanThemes} />
+      <CalendarSection data={calendarEvents} setData={setCalendarEvents} isAdmin={isAdmin} arawatanThemes={arawatanThemes} setArawatanThemes={setArawatanThemes} categories={calCategories} setCategories={setCalCategories} />
     )}
     {tab === "analytics" && (
       <AnalyticsSection establishments={establishments} attractions={attractions} cbtos={cbtos} protectedAreas={protectedAreas} paOptions={paOptions} />
