@@ -945,7 +945,11 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
   best.forEach(r=>rows.push(r));
 
   if(wantNone && !dotSel.length){
-    list.filter(d=>getAccredHistory(d).length===0).forEach(d=>{
+    // Same rule as Analytics: Not Accredited = no accreditation covering the selected year (or month),
+    // which includes enterprises that were accredited only in earlier years.
+    const mths = Array.isArray(month) ? month : (month ? [month] : []);
+    const covered = d => getAccredHistory(d).some(h => mths.length ? mths.some(m => accredEntryCoversMonth(h, year, m)) : accredEntryCoverageYears(h).includes(String(year)));
+    list.filter(d=>!covered(d)).forEach(d=>{
       rows.push({ d, h:null, status:"Not Accredited", renewed:false, accredIn:false, expiryIn:false });
     });
   }
@@ -5629,7 +5633,7 @@ function AccreditationSection({data, setData, isAdmin}){
         </div>
         <div style={{fontSize:12, color:"var(--subtext)", margin:"8px 0"}}>
           {onlyNotAccred
-            ? "Showing " + records.length + " enterprise" + (records.length===1?"":"s") + " with no accreditation on file (Year and Month do not apply)."
+            ? "Showing " + records.length + " enterprise" + (records.length===1?"":"s") + " not accredited in " + (monthSel.length ? monthSel.join(", ") + " " : "") + statYear + " (no accreditation covering that period, including those accredited only in earlier years)."
             : dotSel.length ? "Showing " + records.length + " accreditation record" + (records.length===1?"":"s") + " that came with the DOT list as of " + dotSel.map(formatDateDisplay).join("; ") + ". One row per enterprise per year (the accreditation in force, i.e. latest Valid Until)."
             : "Showing " + records.length + " accreditation record" + (records.length===1?"":"s") + " for " + (monthSel.length ? monthSel.join(", ") + " " : "") + statYear + ". One row per enterprise per year (the accreditation in force, i.e. latest Valid Until). Year is required; Month is optional."}
         </div>
