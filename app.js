@@ -4465,9 +4465,9 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
 }
 
 // "This Month" monitor: activities of the current month across all three calendars.
-function CalendarMonthMonitor({data, onOpen}){
+function CalendarMonthMonitor({data, calType, onOpen}){
   const now = new Date(), month = CALENDAR_MONTHS[now.getMonth()], year = String(now.getFullYear()), today = now.getDate();
-  const list = data.filter(d => d.month===month && d.status!=="Cancelled" && (calendarTypeOf(d)==="provincial" || String(d.year)===year))
+  const list = data.filter(d => calendarTypeOf(d)===calType && d.month===month && d.status!=="Cancelled" && (calType==="provincial" || String(d.year)===year))
     .map(d => { const r = calDayRange(d);
       const state = !r ? {k:"tba", t:"Date to be set", o:99} : today>=r[0] && today<=r[1] ? {k:"now", t:r[0]===r[1] ? "Today" : "Ongoing", o:r[0]}
         : today<r[0] ? {k:"soon", t:(r[0]-today)+" day"+(r[0]-today===1?"":"s")+" to go", o:r[0]} : {k:"past", t:"Date has passed", o:r[0]};
@@ -4475,13 +4475,13 @@ function CalendarMonthMonitor({data, onOpen}){
     .sort((a,b)=>a.state.o-b.state.o);
   const upcoming = list.filter(x=>x.state.k==="now" || x.state.k==="soon").length;
   return (<div className="panel cal-month">
-    <div className="panel-title">This Month &mdash; {month} {year} <span className="cal-count">{list.length} {list.length===1?"activity":"activities"}, {upcoming} still to conduct</span></div>
+    <div className="panel-title">This Month &mdash; {CALENDAR_TYPE_LABEL[calType]} &mdash; {month} {year} <span className="cal-count">{list.length} {list.length===1?"activity":"activities"}, {upcoming} still to conduct</span></div>
     {list.length===0 && <div className="cal-none">No activities listed for this month.</div>}
     {list.map(({d, state})=>{ const s = calPlanStats(d); return (
       <div className="cal-item" key={d.id}>
         <div className="cal-date">{month.slice(0,3)} {d.dateText || "\u2014"}</div>
         <div className="cal-body">
-          <div className="cal-title">{d.title} <span className={"mon-chip mon-"+state.k}>{state.t}</span> {calendarStatusPill(d.status)} <Pill tone="grey">{CALENDAR_TYPE_LABEL[calendarTypeOf(d)]}</Pill></div>
+          <div className="cal-title">{d.title} <span className={"mon-chip mon-"+state.k}>{state.t}</span> {calendarStatusPill(d.status)}</div>
           <div className="cal-meta"><Icon d={ICONS.pin} size={12} color="#5E6E6A" /> {calendarLocation(d)}</div>
           <div className="cal-plan">To-do: {s.total ? s.done+"/"+s.total+" done" : "none yet"} &middot; Budget: {s.amount ? calPeso(s.amount) : "not set"}{s.hasRemarks ? " \u00B7 has remarks" : ""}</div>
         </div>
@@ -4699,7 +4699,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
       </div>
     )}
 
-    <CalendarMonthMonitor data={data} onOpen={d=>setModal({mode:"plan", item:d})} />
+    <CalendarMonthMonitor data={data} calType={calType} onOpen={d=>setModal({mode:"plan", item:d})} />
 
     <FilterBar filters={filters} setFilters={setFilters} options={options} fields={filterFields} />
 
