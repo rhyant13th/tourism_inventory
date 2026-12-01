@@ -5349,7 +5349,9 @@ function AccreditationSection({data, setData, isAdmin}){
     return Array.from(ys).sort().reverse();
   }, [data]);
 
-  const typeOptions = useMemo(()=>[...new Set(data.map(d=>d.type))].filter(Boolean).sort(), [data]);
+  // The Type list follows the chosen Classification (Primary shows only primary types, and so on).
+  const clsKey = filterSel(filters.classification).join("|");
+  const typeOptions = useMemo(()=>[...new Set(data.filter(d=>matchSel(filters.classification, d.classification)).map(d=>d.type))].filter(Boolean).sort(), [data, clsKey]);
 
   // ---------- Dashboard numbers ----------
   const scoped = useMemo(()=> statMunicipality ? data.filter(d=>d.municipality===statMunicipality) : data, [data, statMunicipality]);
@@ -5425,7 +5427,15 @@ function AccreditationSection({data, setData, isAdmin}){
     setModal(null);
   };
 
-  const updateFilter = (k, v) => setFilters(prev=>({...prev, [k]: v}));
+  const updateFilter = (k, v) => setFilters(prev=>{
+    const n = {...prev, [k]: v};
+    if(k==="classification"){   // drop chosen types that no longer belong to the selected classification
+      const ok = new Set(data.filter(d=>matchSel(v, d.classification)).map(d=>d.type));
+      const t = filterSel(prev.type).filter(x=>ok.has(x));
+      n.type = t.length ? t : undefined;
+    }
+    return n;
+  });
   const yearSelect = (
     <SearchableSelect value={statYear} onChange={setStatYear} options={yearOptions.map(y=>({value:y, label:String(y)}))} />
   );
