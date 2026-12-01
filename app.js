@@ -1613,9 +1613,9 @@ function StatCard({label, value}){
   </div>);
 }
 
-function Modal({title, onClose, children}){
+function Modal({title, onClose, children, wide}){
   return (<div className="modal-overlay" onMouseDown={(e)=>{ if(e.target===e.currentTarget) onClose(); }}>
-    <div className="modal">
+    <div className={"modal" + (wide ? " modal-wide" : "")}>
       <div className="modal-header">
         <h3>{title}</h3>
         <button className="btn-ghost" onClick={onClose}><Icon d={ICONS.x} color="#5E6E6A" /></button>
@@ -4470,7 +4470,7 @@ function CalendarPlanForm({item, canEdit, onCancel, onSave}){
 }
 
 // "This Month" monitor: activities of the current month across all three calendars.
-function CalendarMonthMonitor({data, calType, onOpen}){
+function CalendarMonthMonitor({data, calType, onOpen, onDetails}){
   const now = new Date(), month = CALENDAR_MONTHS[now.getMonth()], year = String(now.getFullYear()), today = now.getDate();
   const list = data.filter(d => calendarTypeOf(d)===calType && d.month===month && d.status!=="Cancelled" && (calType==="provincial" || String(d.year)===year))
     .map(d => { const r = calDayRange(d);
@@ -4490,7 +4490,7 @@ function CalendarMonthMonitor({data, calType, onOpen}){
           <div className="cal-meta"><Icon d={ICONS.pin} size={12} color="#5E6E6A" /> {calendarLocation(d)}</div>
           <div className="cal-plan">To-do: {s.total ? s.done+"/"+s.total+" done" : "none yet"} &middot; Budget: {s.amount ? calPeso(s.amount) : "not set"}{s.hasRemarks ? " \u00B7 has remarks" : ""}</div>
         </div>
-        <div className="actions-cell"><button className="btn btn-outline-teal btn-sm" onClick={()=>onOpen(d)}>To-Do / Budget</button></div>
+        <div className="actions-cell"><button className="btn btn-sm" onClick={()=>onDetails(d)}>Show Details</button><button className="btn btn-outline-teal btn-sm" onClick={()=>onOpen(d)}>To-Do / Budget</button></div>
       </div>); })}
   </div>);
 }
@@ -4508,7 +4508,7 @@ function CalendarDetailBody({item, themes, print}){
   const lines = budget.map(b => b.unitCost===undefined ? {...b, unit:"", unitCost:b.amount||0, qty:b.amount?1:0} : b);
   const totalQty = lines.reduce((n,b)=>n+(Number(b.qty)||0),0), total = lines.reduce((n,b)=>n+(Number(b.unitCost)||0)*(Number(b.qty)||0),0);
   const H = {textAlign:"left"}, R = {textAlign:"right"};
-  return (<div>
+  return (<div className={print ? "" : "act-detail"}>
     <table className={cls}><tbody>{rows.map(r=><tr key={r[0]}><th style={{width:"28%", ...H}}>{r[0]}</th><td>{r[1]}</td></tr>)}</tbody></table>
 
     <div className="panel-title" style={{marginTop:14}}>To-Do List <span className="cal-count">{todos.filter(x=>x.done).length} of {todos.length} done</span></div>
@@ -4789,7 +4789,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
       </div>
     )}
 
-    <CalendarMonthMonitor data={data} calType={calType} onOpen={d=>setModal({mode:"plan", item:d})} />
+    <CalendarMonthMonitor data={data} calType={calType} onOpen={d=>setModal({mode:"plan", item:d})} onDetails={d=>setModal({mode:"details", item:d})} />
 
     <FilterBar filters={filters} setFilters={setFilters} options={options} fields={filterFields} />
 
@@ -4851,7 +4851,7 @@ function CalendarSection({data, setData, isAdmin, arawatanThemes, setArawatanThe
       </Modal>
     )}
     {modal && modal.mode==="details" && (
-      <Modal title="Activity Details" onClose={()=>setModal(null)}>
+      <Modal title="Activity Details" wide onClose={()=>setModal(null)}>
         <CalendarDetailBody item={data.find(x=>x.id===modal.item.id) || modal.item} themes={themes} />
         <div className="form-actions">
           <button className="btn" onClick={()=>setModal(null)}>Close</button>

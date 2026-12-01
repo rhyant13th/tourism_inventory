@@ -1118,3 +1118,12 @@ textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal-sof
 @media (max-width: 700px) { .plan-row { flex-wrap: wrap; } .plan-row input[type=text] { flex-basis: 100%; max-width: none !important; } }
 .plan-head { font-size: 11px; font-weight: 700; color: var(--subtext); text-transform: uppercase; margin-bottom: 2px; }
 .plan-total { flex: 0 0 120px; font-size: 13px; font-weight: 700; text-align: right; }
+.plan-foot { font-weight: 700; font-size: 13px; border-top: 2px solid var(--border); padding-top: 6px; margin-bottom: 8px; }
+.plan-foot span { text-align: left; }
+/* Activity details: fit the screen */
+.modal.modal-wide { max-width: min(960px, 100%); }
+.act-detail { max-width: 100%; overflow-x: auto; }
+.act-detail table { width: 100% !important; min-width: 0 !important; table-layout: auto; }
+.act-detail th, .act-detail td { white-space: normal !important; overflow-wrap: anywhere; word-break: break-word; padding: 8px 10px; font-size: 13px; }
+.cal-item .actions-cell { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 700px) { .act-detail th, .act-detail td { padding: 6px; font-size: 12px; } }
