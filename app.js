@@ -6455,14 +6455,14 @@ function App(){
 
   const makeSnapshot = () => JSON.stringify([establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories, printLogos]);
 
-  // AUTO-SAVE: about 1.5 seconds after any change (add / edit / delete / Excel upload / added choices)
+  // AUTO-SAVE: about 0.8 second after any change (add / edit / delete / Excel upload / added choices)
   // the admin's data is saved to the cloud automatically. The Save button still works as before.
   useEffect(() => {
     if (!cloudLoaded || !isAdmin) return;
     const snap = makeSnapshot();
     if (baselineRef.current === null) { baselineRef.current = snap; return; }   // just loaded: nothing to save yet
     if (snap === baselineRef.current) return;
-    const t = setTimeout(async () => {
+    const run = async () => {
       if (savingRef.current) return;
       savingRef.current = true;
       setCloudStatus("saving");
@@ -6479,8 +6479,13 @@ function App(){
         savingRef.current = false;
         setSaveTick(x => x + 1);   // re-check in case something changed while saving
       }
-    }, 1500);
-    return () => clearTimeout(t);
+    };
+    const t = setTimeout(run, 800);
+    // also save at once if the tab is hidden / closed before the short delay ends
+    const flush = () => { if (document.visibilityState === "hidden") { clearTimeout(t); run(); } };
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", run);
+    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", run); };
   }, [cloudLoaded, isAdmin, saveTick, establishments, attractions, cbtos, officers, calendarEvents, dirCategories, arawatanThemes, protectedAreas, paOptions, calCategories, printLogos]);
 
   const handleSave = async () => {
