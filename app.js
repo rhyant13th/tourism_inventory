@@ -2071,9 +2071,11 @@ const emptyEstablishment = {
 
 // Fields that are locked and auto-filled with "N/A":
 //  - Tour Guides: proprietor, rooms, bed capacities and employees.
-//  - Secondary Enterprises other than Farm Tourism Camp: rooms, bed capacities (Normal / Adjusted)
-//    and Function / Conference Halls (only a Farm Tourism Camp can have these).
+//  - Secondary Enterprises: only a Farm Tourism Camp has rooms, bed capacities and Function / Conference Halls;
+//    a Restaurant has Function / Conference Halls only; every other secondary type has none of them.
+//    These fields are hidden in the form and saved as N/A.
 const FARM_TOURISM_CAMP = "Farm Tourism Camp";
+const RESTAURANT_TYPE = "Restaurant";
 function enterpriseNAKeys(obj){
   if(!obj) return [];
   if(obj.type === "Tour Guides") return ["proprietor","rooms","bedCapacityNormal","bedCapacityAdjusted","maleEmployees","femaleEmployees"];
@@ -2081,7 +2083,7 @@ function enterpriseNAKeys(obj){
   return [];
 }
 function enterpriseHallsNA(obj){
-  return !!obj && obj.classification === "Secondary Enterprises" && obj.type !== FARM_TOURISM_CAMP;
+  return !!obj && obj.classification === "Secondary Enterprises" && obj.type !== FARM_TOURISM_CAMP && obj.type !== RESTAURANT_TYPE;
 }
 function applyTourGuideAutoFields(obj){
   if(!obj) return obj;
@@ -2178,6 +2180,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
   const naKeys = enterpriseNAKeys(f);
   const isNA = (k) => naKeys.includes(k);
   const hallsNA = enterpriseHallsNA(f);
+  const hideRoomsBeds = f.classification === "Secondary Enterprises" && f.type !== FARM_TOURISM_CAMP;   // Secondary: rooms / beds only for Farm Tourism Camp
 
   const finalizeSave = (cleanedForm) => {
     cleanedForm = {...cleanedForm, dateUpdated: dateToISO(new Date())};   // Date Updated is set automatically on every save
@@ -2292,9 +2295,9 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       <Field label="Email Address">
         <input type="email" value={f.email} onChange={set("email")} placeholder="example@email.com" />
       </Field>
-      <Field label="Number of Rooms"><input type="text" value={f.rooms} onChange={set("rooms")} placeholder="0" disabled={isNA("rooms")} /></Field>
-      <Field label="Bed Capacity (Normal)"><input type="text" value={f.bedCapacityNormal||""} onChange={set("bedCapacityNormal")} placeholder="0" disabled={isNA("bedCapacityNormal")} /></Field>
-      <Field label="Bed Capacity (Adjusted)"><input type="text" value={f.bedCapacityAdjusted||""} onChange={set("bedCapacityAdjusted")} placeholder="0" disabled={isNA("bedCapacityAdjusted")} /></Field>
+      {!hideRoomsBeds && <Field label="Number of Rooms"><input type="text" value={f.rooms} onChange={set("rooms")} placeholder="0" disabled={isNA("rooms")} /></Field>}
+      {!hideRoomsBeds && <Field label="Bed Capacity (Normal)"><input type="text" value={f.bedCapacityNormal||""} onChange={set("bedCapacityNormal")} placeholder="0" disabled={isNA("bedCapacityNormal")} /></Field>}
+      {!hideRoomsBeds && <Field label="Bed Capacity (Adjusted)"><input type="text" value={f.bedCapacityAdjusted||""} onChange={set("bedCapacityAdjusted")} placeholder="0" disabled={isNA("bedCapacityAdjusted")} /></Field>}
       <Field label="Pet Friendly?">
         <select value={f.petFriendly||"No"} onChange={set("petFriendly")}>
           {PET_FRIENDLY_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
@@ -2320,16 +2323,13 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           {TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
+      {!hallsNA && (
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Function Hall / Conference Hall Capacity">
           <div style={{fontSize:11, color:"var(--subtext)", marginTop:-2, marginBottom:8}}>
             Click "Add Function Hall" for each hall or conference room (Function Hall 1, Function Hall 2, ...). You may rename a hall. Rows without a capacity are not saved.
           </div>
-          {hallsNA ? (
-            <div style={{fontSize:13, color:"var(--subtext)", padding:"8px 10px", border:"1px dashed var(--border)", borderRadius:8}}>
-              Not Applicable — only a Farm Tourism Camp (Secondary Enterprise) can have function / conference halls.
-            </div>
-          ) : (<React.Fragment>
+          <React.Fragment>
           {getHalls(f).map((h,idx)=>(
             <div key={idx} style={{display:"grid", gridTemplateColumns:"1fr 1fr auto", gap:8, marginBottom:8, alignItems:"center"}}>
               <input type="text" value={h.name||""} onChange={e=>updateHall(idx,"name",e.target.value)} placeholder={"Function Hall " + (idx+1)} />
@@ -2338,9 +2338,10 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
             </div>
           ))}
           <button type="button" className="btn btn-outline-teal btn-sm" onClick={addHall}><Icon d={ICONS.plus} size={13} color="#1C6B6E" /> Add Function Hall</button>
-          </React.Fragment>)}
+          </React.Fragment>
         </Field>
       </div>
+      )}
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Amenities">
           <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(230px, 1fr))", gap:6, marginBottom:10}}>
