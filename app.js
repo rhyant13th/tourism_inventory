@@ -152,6 +152,10 @@ const ESTAB_STATUSES = ["Active","Not Active","Others"];
 const ATTRACTION_SELECTIONS = ["Existing","Potential","Emerging"];
 const TOURLISTA_OPTIONS = ["Yes","No"];
 const OPERATIONAL_OPTIONS = ["Operational","Not Operational"];
+// Attractions only: every choice list also offers "Not Applicable" (for sites where the field does not apply)
+const NOT_APPLICABLE = "Not Applicable";
+const ATTR_TOURLISTA_OPTIONS = [...TOURLISTA_OPTIONS, NOT_APPLICABLE];
+const ATTR_OPERATIONAL_OPTIONS = [...OPERATIONAL_OPTIONS, NOT_APPLICABLE];
 const PET_FRIENDLY_OPTIONS = ["Yes","No"];
 // Facilities (physical places / structures) an establishment has on its premises (tick all that apply; anything else goes in "Other facilities").
 const FACILITY_OPTIONS = [
@@ -202,6 +206,8 @@ function parseChoiceCell(text, options, legacyMap){
 }
 const PHYSICAL_CONDITIONS = ["Lost/Destroyed","Critical","Poor","Fair","Good","Excellent"];
 const DECLARATION_STATUSES = ["Nationally Declared","Locally Declared","Registered","Unregistered/For Validation"];
+const ATTR_PHYSICAL_OPTIONS = [...PHYSICAL_CONDITIONS, NOT_APPLICABLE];
+const ATTR_DECLARATION_OPTIONS = [...DECLARATION_STATUSES, NOT_APPLICABLE];
 
 const ESTAB_FIELD_LABELS = {
   name: "Name of Enterprise",
@@ -1283,20 +1289,20 @@ function parseImportedWorkbook(wb){
     const code = codes.length ? codes[0].code : "";
     if(!name || !municipality || !category || !code){ attrSkipped++; return; }
     const rawSelection = matchFromList(row["Status"], ATTRACTION_SELECTIONS);
-    const rawPhysicalCondition = matchFromList(row["Physical Condition"], PHYSICAL_CONDITIONS);
-    const rawDeclarationStatus = matchFromList(row["Declaration Status"], DECLARATION_STATUSES);
+    const rawPhysicalCondition = matchFromList(row["Physical Condition"], ATTR_PHYSICAL_OPTIONS);
+    const rawDeclarationStatus = matchFromList(row["Declaration Status"], ATTR_DECLARATION_OPTIONS);
     attractions.push({
       municipality, name,
       yearEstablished: String(row["Year Established"]||"").trim(),
       selection: ATTRACTION_SELECTIONS.includes(rawSelection) ? rawSelection : "Existing",
       category, code, codes,
-      physicalCondition: PHYSICAL_CONDITIONS.includes(rawPhysicalCondition) ? rawPhysicalCondition : "",
-      declarationStatus: DECLARATION_STATUSES.includes(rawDeclarationStatus) ? rawDeclarationStatus : "",
+      physicalCondition: ATTR_PHYSICAL_OPTIONS.includes(rawPhysicalCondition) ? rawPhysicalCondition : "",
+      declarationStatus: ATTR_DECLARATION_OPTIONS.includes(rawDeclarationStatus) ? rawDeclarationStatus : "",
       remarks: String(row["Remarks/Description"]||"").trim(),
       latitude: String(row["Latitude"]||"").trim(),
       longitude: String(row["Longitude"]||"").trim(),
-      tourlista: matchFromList(row["Registered on TourLISTA"], TOURLISTA_OPTIONS) === "Yes" ? "Yes" : "No",
-      operational: matchFromList(row["Operational Status"], OPERATIONAL_OPTIONS) || "",
+      tourlista: (()=>{ const m = matchFromList(row["Registered on TourLISTA"], ATTR_TOURLISTA_OPTIONS); return ATTR_TOURLISTA_OPTIONS.includes(m) ? m : "No"; })(),
+      operational: matchFromList(row["Operational Status"], ATTR_OPERATIONAL_OPTIONS) || "",
       dateUpdated: excelValueToISODate(row["Date Updated"]) || "",
     });
   });
@@ -2001,6 +2007,55 @@ function buildEnterpriseAccreditationPrint(d){
 
 // ======================================================================
 // SECTION 12 of 22: js/establishments.jsx
+
+// ======================================================================
+// HIDE / SHOW FIELDS (Enterprises and Attractions records): choose which table columns and
+// which filter fields are shown. The choice is remembered in this browser.
+// ======================================================================
+function useHiddenFields(storageKey){
+  const [hidden, setHidden] = useState(() => {
+    try{
+      const v = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      return { cols: Array.isArray(v.cols) ? v.cols : [], filters: Array.isArray(v.filters) ? v.filters : [] };
+    }catch(e){ return { cols: [], filters: [] }; }
+  });
+  const save = (next) => { setHidden(next); try{ localStorage.setItem(storageKey, JSON.stringify(next)); }catch(e){} };
+  const toggle = (group, key) => {
+    const cur = hidden[group] || [];
+    save({...hidden, [group]: cur.includes(key) ? cur.filter(k => k!==key) : [...cur, key]});
+  };
+  const reset = () => save({ cols: [], filters: [] });
+  return { hidden, toggle, reset };
+}
+
+function FieldVisibilityMenu({columns, filterFields, hidden, onToggle, onReset}){
+  const [open, setOpen] = useState(false);
+  const count = hidden.cols.length + hidden.filters.length;
+  const box = (checked, label, onChange) => (
+    <label key={label} className="fv-item">
+      <input type="checkbox" style={{width:"auto"}} checked={checked} onChange={onChange} /> {label}
+    </label>
+  );
+  return (<div style={{position:"relative"}}>
+    <button type="button" className="btn btn-outline-teal btn-sm" onClick={()=>setOpen(o=>!o)} title="Choose which fields to show or hide">
+      Hide / Show Fields{count ? " ("+count+" hidden)" : ""}
+    </button>
+    {open && (<React.Fragment>
+      <div className="fv-backdrop" onClick={()=>setOpen(false)} />
+      <div className="fv-menu">
+        <div className="fv-title">Table columns</div>
+        {columns.filter(c=>!c.fixed).map(c => box(!hidden.cols.includes(c.key), c.label, ()=>onToggle("cols", c.key)))}
+        <div className="fv-title" style={{marginTop:10}}>Filter fields</div>
+        {filterFields.map(fl => box(!hidden.filters.includes(fl.key), fl.label, ()=>onToggle("filters", fl.key)))}
+        <div style={{display:"flex", justifyContent:"space-between", marginTop:12, gap:8}}>
+          <button type="button" className="btn btn-sm" onClick={onReset}>Show all</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={()=>setOpen(false)}>Done</button>
+        </div>
+      </div>
+    </React.Fragment>)}
+  </div>);
+}
+
 // ======================================================================
 /**
  * ENTERPRISES SCREEN: the enterprise list, add/edit form and read-only view.
@@ -2014,13 +2069,29 @@ const emptyEstablishment = {
   tourlista: "No"
 };
 
-// Tour Guides don't have rooms, employees, or a proprietor in the usual sense — those
-// fields are auto-filled with "N/A" and locked whenever the enterprise type is Tour Guides.
+// Fields that are locked and auto-filled with "N/A":
+//  - Tour Guides: proprietor, rooms, bed capacities and employees.
+//  - Secondary Enterprises other than Farm Tourism Camp: rooms, bed capacities (Normal / Adjusted)
+//    and Function / Conference Halls (only a Farm Tourism Camp can have these).
+const FARM_TOURISM_CAMP = "Farm Tourism Camp";
+function enterpriseNAKeys(obj){
+  if(!obj) return [];
+  if(obj.type === "Tour Guides") return ["proprietor","rooms","bedCapacityNormal","bedCapacityAdjusted","maleEmployees","femaleEmployees"];
+  if(obj.classification === "Secondary Enterprises" && obj.type !== FARM_TOURISM_CAMP) return ["rooms","bedCapacityNormal","bedCapacityAdjusted"];
+  return [];
+}
+function enterpriseHallsNA(obj){
+  return !!obj && obj.classification === "Secondary Enterprises" && obj.type !== FARM_TOURISM_CAMP;
+}
 function applyTourGuideAutoFields(obj){
-  if(obj && obj.type === "Tour Guides"){
-    return {...obj, proprietor: "N/A", rooms: "N/A", bedCapacityNormal: "N/A", bedCapacityAdjusted: "N/A", maleEmployees: "N/A", femaleEmployees: "N/A"};
-  }
-  return obj;
+  if(!obj) return obj;
+  const keys = enterpriseNAKeys(obj);
+  const hallsNA = enterpriseHallsNA(obj);
+  if(!keys.length && !hallsNA) return obj;
+  const out = {...obj};
+  keys.forEach(k => { out[k] = "N/A"; });
+  if(hallsNA) out.functionHalls = [];
+  return out;
 }
 
 function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDirtyChange}){
@@ -2048,9 +2119,10 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
         next.accredHistory = (prev.accredHistory||[]).map(h => allowed.includes(h.type) ? h : {...h, type:""});
       }
       if(k==="status" && v!=="Others") next.statusOthers = "";
-      if(k==="type" && prev.type==="Tour Guides" && v!=="Tour Guides"){
-        // leaving Tour Guides — clear the auto-filled N/A so the fields are editable again
-        ["proprietor","rooms","bedCapacityNormal","bedCapacityAdjusted","maleEmployees","femaleEmployees"].forEach(key=>{ if(next[key]==="N/A") next[key]=""; });
+      {
+        // fields that were locked as N/A but are applicable again (e.g. switching to Farm Tourism Camp) — clear the N/A so they can be typed
+        const stillNA = enterpriseNAKeys(next);
+        enterpriseNAKeys(prev).forEach(key=>{ if(!stillNA.includes(key) && next[key]==="N/A") next[key]=""; });
       }
       return applyTourGuideAutoFields(next);
     });
@@ -2103,7 +2175,9 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
     });
   };
   const typeOptions = f.classification==="Primary Enterprises" ? PRIMARY_TYPES : f.classification==="Secondary Enterprises" ? SECONDARY_TYPES : [];
-  const isTourGuide = f.type === "Tour Guides";
+  const naKeys = enterpriseNAKeys(f);
+  const isNA = (k) => naKeys.includes(k);
+  const hallsNA = enterpriseHallsNA(f);
 
   const finalizeSave = (cleanedForm) => {
     cleanedForm = {...cleanedForm, dateUpdated: dateToISO(new Date())};   // Date Updated is set automatically on every save
@@ -2199,7 +2273,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
         </select>
       </Field>
       <Field label="Proprietor / Owner">
-        <input type="text" value={f.proprietor} onChange={set("proprietor")} placeholder="Full name of proprietor or owner" disabled={isTourGuide} />
+        <input type="text" value={f.proprietor} onChange={set("proprietor")} placeholder="Full name of proprietor or owner" disabled={isNA("proprietor")} />
       </Field>
       <Field label="Classification" required>
         <select value={f.classification} onChange={set("classification")}>
@@ -2218,16 +2292,16 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       <Field label="Email Address">
         <input type="email" value={f.email} onChange={set("email")} placeholder="example@email.com" />
       </Field>
-      <Field label="Number of Rooms"><input type="text" value={f.rooms} onChange={set("rooms")} placeholder="0" disabled={isTourGuide} /></Field>
-      <Field label="Bed Capacity (Normal)"><input type="text" value={f.bedCapacityNormal||""} onChange={set("bedCapacityNormal")} placeholder="0" disabled={isTourGuide} /></Field>
-      <Field label="Bed Capacity (Adjusted)"><input type="text" value={f.bedCapacityAdjusted||""} onChange={set("bedCapacityAdjusted")} placeholder="0" disabled={isTourGuide} /></Field>
+      <Field label="Number of Rooms"><input type="text" value={f.rooms} onChange={set("rooms")} placeholder="0" disabled={isNA("rooms")} /></Field>
+      <Field label="Bed Capacity (Normal)"><input type="text" value={f.bedCapacityNormal||""} onChange={set("bedCapacityNormal")} placeholder="0" disabled={isNA("bedCapacityNormal")} /></Field>
+      <Field label="Bed Capacity (Adjusted)"><input type="text" value={f.bedCapacityAdjusted||""} onChange={set("bedCapacityAdjusted")} placeholder="0" disabled={isNA("bedCapacityAdjusted")} /></Field>
       <Field label="Pet Friendly?">
         <select value={f.petFriendly||"No"} onChange={set("petFriendly")}>
           {PET_FRIENDLY_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
-      <Field label="Male Employees"><input type="text" value={f.maleEmployees} onChange={set("maleEmployees")} placeholder="0" disabled={isTourGuide} /></Field>
-      <Field label="Female Employees"><input type="text" value={f.femaleEmployees} onChange={set("femaleEmployees")} placeholder="0" disabled={isTourGuide} /></Field>
+      <Field label="Male Employees"><input type="text" value={f.maleEmployees} onChange={set("maleEmployees")} placeholder="0" disabled={isNA("maleEmployees")} /></Field>
+      <Field label="Female Employees"><input type="text" value={f.femaleEmployees} onChange={set("femaleEmployees")} placeholder="0" disabled={isNA("femaleEmployees")} /></Field>
       <Field label="Remarks"><input type="text" value={f.remarks} onChange={set("remarks")} placeholder="Optional remarks" /></Field>
       <Field label="Date Updated">
         <input type="text" value={f.dateUpdated ? formatDateDisplay(f.dateUpdated) : ""} placeholder="Set automatically when you save" disabled readOnly />
@@ -2251,6 +2325,11 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           <div style={{fontSize:11, color:"var(--subtext)", marginTop:-2, marginBottom:8}}>
             Click "Add Function Hall" for each hall or conference room (Function Hall 1, Function Hall 2, ...). You may rename a hall. Rows without a capacity are not saved.
           </div>
+          {hallsNA ? (
+            <div style={{fontSize:13, color:"var(--subtext)", padding:"8px 10px", border:"1px dashed var(--border)", borderRadius:8}}>
+              Not Applicable — only a Farm Tourism Camp (Secondary Enterprise) can have function / conference halls.
+            </div>
+          ) : (<React.Fragment>
           {getHalls(f).map((h,idx)=>(
             <div key={idx} style={{display:"grid", gridTemplateColumns:"1fr 1fr auto", gap:8, marginBottom:8, alignItems:"center"}}>
               <input type="text" value={h.name||""} onChange={e=>updateHall(idx,"name",e.target.value)} placeholder={"Function Hall " + (idx+1)} />
@@ -2259,6 +2338,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
             </div>
           ))}
           <button type="button" className="btn btn-outline-teal btn-sm" onClick={addHall}><Icon d={ICONS.plus} size={13} color="#1C6B6E" /> Add Function Hall</button>
+          </React.Fragment>)}
         </Field>
       </div>
       <div style={{gridColumn:"1 / -1"}}>
@@ -2507,6 +2587,35 @@ function EstablishmentViewInfo({item, onEdit, onClose, isAdmin}){
   </div>);
 }
 
+
+const ESTAB_COLS = [
+  {key:"name", label:"Enterprise", fixed:true, render:(d)=>(<td><div style={{fontWeight:600}}>{d.name}</div><div className="cell-sub">{d.address}</div></td>)},
+  {key:"municipality", label:"Municipality", render:(d)=>(<td>{d.municipality}</td>)},
+  {key:"rooms", label:"Rooms", render:(d)=>(<td>{d.rooms}</td>)},
+  {key:"bedN", label:"Bed Cap. (Normal)", render:(d)=>(<td>{d.bedCapacityNormal}</td>)},
+  {key:"bedA", label:"Bed Cap. (Adjusted)", render:(d)=>(<td>{d.bedCapacityAdjusted}</td>)},
+  {key:"halls", label:"Function / Conference Halls", render:(d)=>(<td>{getHalls(d).map((h,i)=><div key={i} className="cell-sub">{h.name}: {h.capacity}</div>)}</td>)},
+  {key:"male", label:"Male", render:(d)=>(<td>{d.maleEmployees}</td>)},
+  {key:"female", label:"Female", render:(d)=>(<td>{d.femaleEmployees}</td>)},
+  {key:"totalEmp", label:"Total Employees", render:(d)=>(<td>{totalEmployees(d)}</td>)},
+  {key:"type", label:"Type", render:(d)=>(<td>{d.type}</td>)},
+  {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":"gold"}>{d.tourlista==="Yes"?"Yes":"No"}</Pill></td>)},
+  {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":"gold"}>{d.petFriendly==="Yes"?"Yes":"No"}</Pill></td>)},
+  {key:"status", label:"Status", render:(d)=>(<td><Pill tone={d.status==="Active"?"teal":d.status==="Not Active"?"danger":"gold"}>{d.status==="Others" && d.statusOthers ? d.statusOthers : d.status}</Pill></td>)},
+];
+const ESTAB_FILTER_FIELDS = [
+  {key:"name", label:"Enterprise", type:"search", placeholder:"Search by name"},
+  {key:"municipality", label:"Municipality"},
+  {key:"classification", label:"Classification"},
+  {key:"type", label:"Type"},
+  {key:"status", label:"Status"},
+  {key:"tourlista", label:"TourLISTA"},
+  {key:"petFriendly", label:"Pet Friendly"},
+  {key:"amenities", label:"Amenities (has all)"},
+  {key:"facilities", label:"Facilities (has all)"},
+  {key:"year", label:"Year"},
+];
+
 function EstablishmentsSection({data, setData, isAdmin}){
   const [view, setView] = useState("dashboard");
   const [filters, setFilters] = useState({});
@@ -2515,10 +2624,26 @@ function EstablishmentsSection({data, setData, isAdmin}){
   const [printing, setPrinting] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
   const [showLeaveWarning, setShowLeaveWarning] = useState(false);
+  const fv = useHiddenFields("inv_hidden_enterprises");
+  const toggleField = (group, key) => {
+    if(group==="filters" && !fv.hidden.filters.includes(key)) setFilters(prev => { const n = {...prev}; delete n[key]; return n; });   // a hidden filter no longer filters
+    fv.toggle(group, key);
+  };
+  const resetFields = () => fv.reset();
 
   const options = useMemo(()=>({
     municipality: MUNICIPALITIES,
-    type: [...new Set(data.map(d=>d.type))].sort(),
+    // The Type list follows the chosen Classification (Primary shows only the primary types, Secondary only the secondary types).
+    type: (()=>{
+      const cl = filterSel(filters.classification);
+      if(!cl.length) return [...new Set(data.map(d=>d.type))].sort();
+      const pool = [
+        ...(cl.includes("Primary Enterprises") ? PRIMARY_TYPES : []),
+        ...(cl.includes("Secondary Enterprises") ? SECONDARY_TYPES : []),
+        ...data.filter(d=>cl.includes(d.classification)).map(d=>d.type),
+      ];
+      return [...new Set(pool.filter(Boolean))].sort();
+    })(),
     classification: CLASSIFICATIONS,
     tourlista: TOURLISTA_OPTIONS,
     petFriendly: PET_FRIENDLY_OPTIONS,
@@ -2526,7 +2651,15 @@ function EstablishmentsSection({data, setData, isAdmin}){
     facilities: FACILITY_OPTIONS,
     status: ESTAB_STATUSES,
     year: [...new Set(data.map(d=>d.year).filter(Boolean))].sort().reverse(),
-  }), [data]);
+  }), [data, filters.classification]);
+
+  // When the Classification changes, drop any chosen Type that no longer belongs to it.
+  useEffect(()=>{
+    const chosen = filterSel(filters.type);
+    if(!chosen.length) return;
+    const kept = chosen.filter(t => options.type.includes(t));
+    if(kept.length !== chosen.length) setFilters(prev => ({...prev, type: kept}));
+  }, [filters.classification]);
 
   const filtered = useMemo(()=>data.filter(d=>{
     if(filters.name && !d.name.toLowerCase().includes(filters.name.toLowerCase())) return false;
@@ -2596,6 +2729,9 @@ function EstablishmentsSection({data, setData, isAdmin}){
       </div>
       <div style={{display:"flex", gap:8, flexWrap:"wrap", alignItems:"center"}}>
         {view==="records" && (
+          <FieldVisibilityMenu columns={ESTAB_COLS} filterFields={ESTAB_FILTER_FIELDS} hidden={fv.hidden} onToggle={toggleField} onReset={resetFields} />
+        )}
+        {view==="records" && (
           <button className="btn btn-outline-teal btn-sm" onClick={()=>{ if(!filtered.length){ alert("No records to print for this selection."); return; } setPrinting(true); }}>
             <PrintIcon /> Print Report
           </button>
@@ -2637,32 +2773,15 @@ function EstablishmentsSection({data, setData, isAdmin}){
       </div>
     ) : (
       <div>
-        <FilterBar filters={filters} setFilters={setFilters} options={options} fields={[
-          {key:"name", label:"Enterprise", type:"search", placeholder:"Search by name"},
-          {key:"municipality", label:"Municipality"},
-          {key:"classification", label:"Classification"},
-          {key:"type", label:"Type"},
-          {key:"status", label:"Status"},
-          {key:"tourlista", label:"TourLISTA"},
-          {key:"petFriendly", label:"Pet Friendly"},
-          {key:"amenities", label:"Amenities (has all)"},
-          {key:"facilities", label:"Facilities (has all)"},
-          {key:"year", label:"Year"},
-        ]} />
+        <FilterBar filters={filters} setFilters={setFilters} options={options} fields={ESTAB_FILTER_FIELDS.filter(fl=>!fv.hidden.filters.includes(fl.key))} />
         <div className="table-wrap">
           <table>
-            <thead><tr>{["Enterprise","Municipality","Rooms","Bed Cap. (Normal)","Bed Cap. (Adjusted)","Function / Conference Halls","Male","Female","Total Employees","Type","TourLISTA","Pet Friendly","Status","Actions"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{ESTAB_COLS.filter(c=>!fv.hidden.cols.includes(c.key)).map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
             <tbody>
               {filtered.map((d,i)=>{
                 return (
                 <tr key={d.id} className={i%2?"odd":""}>
-                  <td><div style={{fontWeight:600}}>{d.name}</div><div className="cell-sub">{d.address}</div></td>
-                  <td>{d.municipality}</td><td>{d.rooms}</td><td>{d.bedCapacityNormal}</td><td>{d.bedCapacityAdjusted}</td><td>{getHalls(d).map((h,i)=><div key={i} className="cell-sub">{h.name}: {h.capacity}</div>)}</td><td>{d.maleEmployees}</td><td>{d.femaleEmployees}</td>
-                  <td>{totalEmployees(d)}</td>
-                  <td>{d.type}</td>
-                  <td><Pill tone={d.tourlista==="Yes"?"teal":"gold"}>{d.tourlista==="Yes"?"Yes":"No"}</Pill></td>
-                  <td><Pill tone={d.petFriendly==="Yes"?"teal":"gold"}>{d.petFriendly==="Yes"?"Yes":"No"}</Pill></td>
-                  <td><Pill tone={d.status==="Active"?"teal":d.status==="Not Active"?"danger":"gold"}>{d.status==="Others" && d.statusOthers ? d.statusOthers : d.status}</Pill></td>
+                  {ESTAB_COLS.filter(c=>!fv.hidden.cols.includes(c.key)).map(c=><React.Fragment key={c.key}>{c.render(d)}</React.Fragment>)}
                   <td>
                     <div className="actions-cell">
                       <button className="btn btn-outline-teal btn-sm" onClick={()=>{ setFormDirty(false); setModal({mode:"view", item:d}); }}>
@@ -2681,7 +2800,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
                 </tr>
                 );
               })}
-              {filtered.length===0 && <tr><td colSpan="14" className="empty-row">No establishments match these filters.</td></tr>}
+              {filtered.length===0 && <tr><td colSpan={ESTAB_COLS.length - fv.hidden.cols.filter(k=>ESTAB_COLS.some(c=>c.key===k && !c.fixed)).length + 1} className="empty-row">No establishments match these filters.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -2796,24 +2915,24 @@ function AttractionForm({initial, onCancel, onSave}){
       <Field label="Physical Condition">
         <select value={f.physicalCondition||""} onChange={set("physicalCondition")}>
           <option value="">Select condition</option>
-          {PHYSICAL_CONDITIONS.map(s=><option key={s} value={s}>{s}</option>)}
+          {ATTR_PHYSICAL_OPTIONS.map(s=><option key={s} value={s}>{s}</option>)}
         </select>
       </Field>
       <Field label="Declaration Status">
         <select value={f.declarationStatus||""} onChange={set("declarationStatus")}>
           <option value="">Select status</option>
-          {DECLARATION_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}
+          {ATTR_DECLARATION_OPTIONS.map(s=><option key={s} value={s}>{s}</option>)}
         </select>
       </Field>
       <Field label="Registered on TourLISTA?">
         <select value={f.tourlista||"No"} onChange={set("tourlista")}>
-          {TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
+          {ATTR_TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
       <Field label="Operational Status">
         <select value={f.operational||""} onChange={set("operational")}>
           <option value="">Select status</option>
-          {OPERATIONAL_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
+          {ATTR_OPERATIONAL_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
       <div style={{gridColumn:"1 / -1"}}>
@@ -2863,22 +2982,63 @@ function AttractionForm({initial, onCancel, onSave}){
   </div>);
 }
 
+
+const ATTR_COLS = [
+  {key:"name", label:"Attraction", fixed:true, weight:1, render:(d)=>(<td><div style={{fontWeight:600}}>{d.name}</div></td>)},
+  {key:"municipality", label:"Municipality", weight:1, render:(d)=>(<td>{d.municipality}</td>)},
+  {key:"category", label:"Category", weight:1, render:(d)=>(<td>{attrCategories(d).map(c=><div key={c}>{c}</div>)}</td>)},
+  {key:"code", label:"Code & Description", weight:2.4, render:(d)=>(
+    <td>
+      {getAttrCodes(d).map((c,ci)=>(
+        <div key={ci} style={{marginBottom: ci < getAttrCodes(d).length-1 ? 6 : 0}}>
+          <span style={{fontWeight:600}}>{c.code}</span>
+          {attrCodeLabel(c) && <span className="cell-sub"> — {attrCodeLabel(c)}</span>}
+          {isOtherCode(c.code) && c.other && <div style={{fontSize:12, fontStyle:"italic"}}>Specified: {c.other}</div>}
+        </div>
+      ))}
+    </td>)},
+  {key:"selection", label:"Status", weight:1, render:(d)=>(<td><Pill tone="teal">{d.selection}</Pill></td>)},
+  {key:"condition", label:"Physical Condition", weight:1, render:(d)=>(<td>{d.physicalCondition ? <Pill tone={conditionTone(d.physicalCondition)}>{d.physicalCondition}</Pill> : <span className="cell-sub">—</span>}</td>)},
+  {key:"declaration", label:"Declaration Status", weight:1, render:(d)=>(<td>{d.declarationStatus ? <Pill tone={declarationTone(d.declarationStatus)}>{d.declarationStatus}</Pill> : <span className="cell-sub">—</span>}</td>)},
+  {key:"tourlista", label:"TourLISTA", weight:1, render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
+  {key:"operational", label:"Operational", weight:1, render:(d)=>(<td>{d.operational ? <Pill tone={d.operational==="Operational"?"teal":(d.operational===NOT_APPLICABLE?"grey":"danger")}>{d.operational}</Pill> : <span className="cell-sub">—</span>}</td>)},
+  {key:"dateUpdated", label:"Date Updated", weight:1, render:(d)=>(<td>{d.dateUpdated ? formatDateDisplay(d.dateUpdated) : <span className="cell-sub">—</span>}</td>)},
+  {key:"remarks", label:"Remarks / Description", weight:1.4, render:(d)=>(<td>{d.remarks || <span className="cell-sub">—</span>}</td>)},
+];
+const ATTR_FILTER_FIELDS = [
+  {key:"name", label:"Attraction", type:"search", placeholder:"Search by name"},
+  {key:"municipality", label:"Municipality"},
+  {key:"category", label:"Category"},
+  {key:"codeSel", label:"Attraction Code"},
+  {key:"otherText", label:"Other Attraction", type:"search", placeholder:"Search specified \"Other\""},
+  {key:"selection", label:"Status"},
+  {key:"physicalCondition", label:"Physical Condition"},
+  {key:"declarationStatus", label:"Declaration Status"},
+  {key:"tourlista", label:"TourLISTA"},
+  {key:"operational", label:"Operational Status"},
+];
+
 function AttractionsSection({data, setData, isAdmin}){
   const [view, setView] = useState("dashboard");
   const [printing, setPrinting] = useState(false);
   const [filters, setFilters] = useState({});
   const [modal, setModal] = useState(null);
   const [toDelete, setToDelete] = useState(null);
+  const fv = useHiddenFields("inv_hidden_attractions");
+  const toggleField = (group, key) => {
+    if(group==="filters" && !fv.hidden.filters.includes(key)) setFilters(prev => { const n = {...prev}; delete n[key]; return n; });   // a hidden filter no longer filters
+    fv.toggle(group, key);
+  };
 
   const options = useMemo(()=>({
     municipality: MUNICIPALITIES,
     category: Object.keys(ATTRACTION_CATEGORIES),
     codeSel: ATTRACTION_CODE_OPTIONS,
     selection: ATTRACTION_SELECTIONS,
-    physicalCondition: PHYSICAL_CONDITIONS,
-    declarationStatus: DECLARATION_STATUSES,
-    tourlista: TOURLISTA_OPTIONS,
-    operational: OPERATIONAL_OPTIONS,
+    physicalCondition: ATTR_PHYSICAL_OPTIONS,
+    declarationStatus: ATTR_DECLARATION_OPTIONS,
+    tourlista: ATTR_TOURLISTA_OPTIONS,
+    operational: ATTR_OPERATIONAL_OPTIONS,
   }), []);
 
   const filtered = useMemo(()=>data.filter(d=>{
@@ -2940,6 +3100,9 @@ function AttractionsSection({data, setData, isAdmin}){
       </div>
       <div style={{display:"flex", gap:8, flexWrap:"wrap", alignItems:"center"}}>
         {view==="records" && (
+          <FieldVisibilityMenu columns={ATTR_COLS} filterFields={ATTR_FILTER_FIELDS} hidden={fv.hidden} onToggle={toggleField} onReset={fv.reset} />
+        )}
+        {view==="records" && (
           <button className="btn btn-outline-teal btn-sm" onClick={()=>{ if(!filtered.length){ alert("No records to print for this selection."); return; } setPrinting(true); }}>
             <PrintIcon /> Print Report
           </button>
@@ -2984,51 +3147,21 @@ function AttractionsSection({data, setData, isAdmin}){
       </div>
     ) : (
       <div>
-        <FilterBar filters={filters} setFilters={setFilters} options={options} fields={[
-          {key:"name", label:"Attraction", type:"search", placeholder:"Search by name"},
-          {key:"municipality", label:"Municipality"},
-          {key:"category", label:"Category"},
-          {key:"codeSel", label:"Attraction Code"},
-          {key:"otherText", label:"Other Attraction", type:"search", placeholder:"Search specified \"Other\""},
-          {key:"selection", label:"Status"},
-          {key:"physicalCondition", label:"Physical Condition"},
-          {key:"declarationStatus", label:"Declaration Status"},
-          {key:"tourlista", label:"TourLISTA"},
-          {key:"operational", label:"Operational Status"},
-        ]} />
+        <FilterBar filters={filters} setFilters={setFilters} options={options} fields={ATTR_FILTER_FIELDS.filter(fl=>!fv.hidden.filters.includes(fl.key))} />
         <div className="table-wrap">
           <table className="table-even">
             {(() => {
-              const cols = ["Attraction","Municipality","Category","Code & Description","Status","Physical Condition","Declaration Status","TourLISTA","Operational","Date Updated","Remarks / Description","Actions"];
-              const weights = cols.map(h => h==="Code & Description" ? 2.4 : (h==="Remarks / Description" ? 1.4 : 1));
-              const wSum = weights.reduce((x,y)=>x+y, 0);
+              const vis = ATTR_COLS.filter(c=>!fv.hidden.cols.includes(c.key));
+              const wSum = vis.reduce((x,c)=>x+c.weight, 1);   // +1 = Actions column
               return (<React.Fragment>
-                <colgroup>{cols.map((h,i)=><col key={h} style={{width:(weights[i]*100/wSum).toFixed(4)+"%"}} />)}</colgroup>
-                <thead><tr>{cols.map(h=><th key={h}>{h}</th>)}</tr></thead>
+                <colgroup>{vis.map(c=><col key={c.key} style={{width:(c.weight*100/wSum).toFixed(4)+"%"}} />)}<col style={{width:(100/wSum).toFixed(4)+"%"}} /></colgroup>
+                <thead><tr>{vis.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
               </React.Fragment>);
             })()}
             <tbody>
               {filtered.map((d,i)=>(
                 <tr key={d.id} className={i%2?"odd":""}>
-                  <td><div style={{fontWeight:600}}>{d.name}</div></td>
-                  <td>{d.municipality}</td>
-                  <td>{attrCategories(d).map(c=><div key={c}>{c}</div>)}</td>
-                  <td>
-                    {getAttrCodes(d).map((c,ci)=>(
-                      <div key={ci} style={{marginBottom: ci < getAttrCodes(d).length-1 ? 6 : 0}}>
-                        <span style={{fontWeight:600}}>{c.code}</span>
-                        {attrCodeLabel(c) && <span className="cell-sub"> — {attrCodeLabel(c)}</span>}
-                        {isOtherCode(c.code) && c.other && <div style={{fontSize:12, fontStyle:"italic"}}>Specified: {c.other}</div>}
-                      </div>
-                    ))}
-                  </td>
-                  <td><Pill tone="teal">{d.selection}</Pill></td>
-                  <td>{d.physicalCondition ? <Pill tone={conditionTone(d.physicalCondition)}>{d.physicalCondition}</Pill> : <span className="cell-sub">—</span>}</td>
-                  <td>{d.declarationStatus ? <Pill tone={declarationTone(d.declarationStatus)}>{d.declarationStatus}</Pill> : <span className="cell-sub">—</span>}</td>
-                  <td><Pill tone={d.tourlista==="Yes"?"teal":"gold"}>{d.tourlista==="Yes"?"Yes":"No"}</Pill></td>
-                  <td>{d.operational ? <Pill tone={d.operational==="Operational"?"teal":"danger"}>{d.operational}</Pill> : <span className="cell-sub">—</span>}</td>
-                  <td>{d.dateUpdated ? formatDateDisplay(d.dateUpdated) : <span className="cell-sub">—</span>}</td>
-                  <td>{d.remarks || <span className="cell-sub">—</span>}</td>
+                  {ATTR_COLS.filter(c=>!fv.hidden.cols.includes(c.key)).map(c=><React.Fragment key={c.key}>{c.render(d)}</React.Fragment>)}
                   <td>
                     <div style={{display:"flex",gap:10}}>
                       {isAdmin && (
@@ -3041,7 +3174,7 @@ function AttractionsSection({data, setData, isAdmin}){
                   </td>
                 </tr>
               ))}
-              {filtered.length===0 && <tr><td colSpan="12" className="empty-row">No attractions match these filters.</td></tr>}
+              {filtered.length===0 && <tr><td colSpan={ATTR_COLS.length - fv.hidden.cols.filter(k=>ATTR_COLS.some(c=>c.key===k && !c.fixed)).length + 1} className="empty-row">No attractions match these filters.</td></tr>}
             </tbody>
           </table>
         </div>
