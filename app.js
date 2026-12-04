@@ -2984,6 +2984,23 @@ function AttractionForm({initial, onCancel, onSave}){
 }
 
 
+// One-line remarks: shows a single line with "…" and a Show more link only when the text does not fit; click to expand.
+function OneLineText({text}){
+  const [open, setOpen] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const ref = useRef(null);
+  const t = String(text||"");
+  useEffect(() => {
+    const el = ref.current;
+    if(el && !open) setOverflow(el.scrollWidth > el.clientWidth + 1);
+  }, [t, open]);
+  const link = {background:"none", border:"none", padding:0, marginTop:2, cursor:"pointer", color:"#1C6B6E", fontSize:12, fontWeight:600, textDecoration:"underline"};
+  return (<div>
+    <div ref={ref} style={open ? {} : {whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis"}}>{t}</div>
+    {(overflow || open) && <button type="button" onClick={()=>setOpen(o=>!o)} style={link}>{open ? "Show less" : "Show more"}</button>}
+  </div>);
+}
+
 const ATTR_COLS = [
   {key:"name", label:"Attraction", fixed:true, weight:1, render:(d)=>(<td><div style={{fontWeight:600}}>{d.name}</div></td>)},
   {key:"municipality", label:"Municipality", weight:1, render:(d)=>(<td>{d.municipality}</td>)},
@@ -3004,7 +3021,7 @@ const ATTR_COLS = [
   {key:"tourlista", label:"TourLISTA", weight:1, render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
   {key:"operational", label:"Operational", weight:1, render:(d)=>(<td>{d.operational ? <Pill tone={d.operational==="Operational"?"teal":(d.operational===NOT_APPLICABLE?"grey":"danger")}>{d.operational}</Pill> : <span className="cell-sub">—</span>}</td>)},
   {key:"dateUpdated", label:"Date Updated", weight:1, render:(d)=>(<td>{d.dateUpdated ? formatDateDisplay(d.dateUpdated) : <span className="cell-sub">—</span>}</td>)},
-  {key:"remarks", label:"Remarks / Description", weight:1.4, render:(d)=>(<td>{d.remarks ? <ExpandableText text={d.remarks} limit={90} /> : <span className="cell-sub">—</span>}</td>)},
+  {key:"remarks", label:"Remarks / Description", weight:1.4, render:(d)=>(<td>{d.remarks ? <OneLineText text={d.remarks} /> : <span className="cell-sub">—</span>}</td>)},
 ];
 const ATTR_FILTER_FIELDS = [
   {key:"name", label:"Attraction", type:"search", placeholder:"Search by name"},
