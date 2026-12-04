@@ -3004,7 +3004,7 @@ const ATTR_COLS = [
   {key:"tourlista", label:"TourLISTA", weight:1, render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
   {key:"operational", label:"Operational", weight:1, render:(d)=>(<td>{d.operational ? <Pill tone={d.operational==="Operational"?"teal":(d.operational===NOT_APPLICABLE?"grey":"danger")}>{d.operational}</Pill> : <span className="cell-sub">—</span>}</td>)},
   {key:"dateUpdated", label:"Date Updated", weight:1, render:(d)=>(<td>{d.dateUpdated ? formatDateDisplay(d.dateUpdated) : <span className="cell-sub">—</span>}</td>)},
-  {key:"remarks", label:"Remarks / Description", weight:1.4, render:(d)=>(<td>{d.remarks || <span className="cell-sub">—</span>}</td>)},
+  {key:"remarks", label:"Remarks / Description", weight:1.4, render:(d)=>(<td>{d.remarks ? <ExpandableText text={d.remarks} limit={90} /> : <span className="cell-sub">—</span>}</td>)},
 ];
 const ATTR_FILTER_FIELDS = [
   {key:"name", label:"Attraction", type:"search", placeholder:"Search by name"},
