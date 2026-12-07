@@ -2804,6 +2804,10 @@ function EstablishmentsSection({data, setData, isAdmin}){
     ) : (
       <div>
         <FilterBar filters={filters} setFilters={setFilters} options={options} fields={ESTAB_FILTER_FIELDS.filter(fl=>!fv.hidden.filters.includes(fl.key))} />
+        <div className="records-count" style={{margin:"0 2px 10px", fontSize:14, color:"#0E3B3C"}}>
+          Showing <strong>{filtered.length}</strong> enterprise{filtered.length===1?"":"s"}
+          {filtered.length !== data.length && <span style={{opacity:.7}}> out of {data.length} total</span>}
+        </div>
         <div className="table-wrap">
           <table>
             <thead><tr>{ESTAB_COLS.filter(c=>!fv.hidden.cols.includes(c.key)).map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
