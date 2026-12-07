@@ -172,7 +172,7 @@ const NOT_APPLICABLE = "Not Applicable";
 const ATTR_TOURLISTA_OPTIONS = [...TOURLISTA_OPTIONS, NOT_APPLICABLE];
 const ESTAB_TOURLISTA_OPTIONS = ATTR_TOURLISTA_OPTIONS;   // Enterprises also offer "Not Applicable"
 const ATTR_OPERATIONAL_OPTIONS = [...OPERATIONAL_OPTIONS, NOT_APPLICABLE];
-const PET_FRIENDLY_OPTIONS = ["Yes","No"];
+const PET_FRIENDLY_OPTIONS = ["Yes","No","Not Verified"];
 // Facilities (physical places / structures) an establishment has on its premises (tick all that apply; anything else goes in "Other facilities").
 const FACILITY_OPTIONS = [
   "Swimming pool", "Kiddie pool", "Jacuzzi / Hot tub", "Restaurant", "Cafe / Coffee shop", "Bar / Lounge",
@@ -1270,7 +1270,7 @@ function parseImportedWorkbook(wb){
       rooms: String(row["Number of Rooms"]||"").trim(),
       bedCapacityNormal: String(row["Bed Capacity (Normal)"]||"").trim(),
       bedCapacityAdjusted: String(row["Bed Capacity (Adjusted)"]||"").trim(),
-      petFriendly: matchFromList(row["Pet Friendly"], PET_FRIENDLY_OPTIONS) === "Yes" ? "Yes" : "No",
+      petFriendly: (()=>{ const m = matchFromList(row["Pet Friendly"], PET_FRIENDLY_OPTIONS); return PET_FRIENDLY_OPTIONS.includes(m) ? m : "No"; })(),
       functionHalls: parseHallsText(row["Function Hall / Conference Hall Capacity (Name: Capacity; ...)"]),
       maleEmployees: String(row["Male Employees"]||"").trim(),
       femaleEmployees: String(row["Female Employees"]||"").trim(), remarks: String(row["Remarks"]||"").trim(),
@@ -2519,7 +2519,7 @@ ${sec("B. Capacity, Employees and Status")}
 ${row(fld("Number of Rooms", d.rooms), fld("Bed Capacity (Normal)", d.bedCapacityNormal), fld("Bed Capacity (Adjusted)", d.bedCapacityAdjusted))}
 ${row(fld("Male Employees", d.maleEmployees), fld("Female Employees", d.femaleEmployees), fld("Total Employees", item ? totalEmp : ""))}
 ${row(fld("Year (Established / Registered)", d.year), fld("Date Updated", d.dateUpdated ? formatDateDisplay(d.dateUpdated) : ""), fld("Date of Inspection", ""))}
-<div class="inl"><b style="font-size:8.5pt">Pet Friendly?</b> ${check("Yes", item && d.petFriendly==="Yes")} ${check("No", item && d.petFriendly!=="Yes")}
+<div class="inl"><b style="font-size:8.5pt">Pet Friendly?</b> ${check("Yes", item && d.petFriendly==="Yes")} ${check("No", item && d.petFriendly!=="Yes" && d.petFriendly!=="Not Verified")} ${check("Not Verified", item && d.petFriendly==="Not Verified")}
   &nbsp;&nbsp;<b style="font-size:8.5pt">Registered on TourLISTA?</b> ${check("Yes", item && d.tourlista==="Yes")} ${check("No", item && d.tourlista!=="Yes" && d.tourlista!=="Not Applicable")} ${check("Not Applicable", item && d.tourlista==="Not Applicable")}</div>
 <div class="inl"><b style="font-size:8.5pt">Status of Enterprise</b> ${check("Operational", statusOn("Operational"))} ${check("Not Operational", statusOn("Not Operational"))} ${check("Others: " + (d.status==="Others" ? (d.statusOthers||"") : "__________________"), statusOn("Others"))} &nbsp;&nbsp;<b style="font-size:8.5pt">As of Year:</b> ${d.statusYear ? d.statusYear : "________"}</div>
 
@@ -2627,7 +2627,7 @@ const ESTAB_COLS = [
   {key:"totalEmp", label:"Total Employees", render:(d)=>(<td>{totalEmployees(d)}</td>)},
   {key:"type", label:"Type", render:(d)=>(<td>{d.type}</td>)},
   {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
-  {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":"gold"}>{d.petFriendly==="Yes"?"Yes":"No"}</Pill></td>)},
+  {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":(d.petFriendly==="Not Verified"?"grey":"gold")}>{d.petFriendly==="Yes"?"Yes":(d.petFriendly==="Not Verified"?"Not Verified":"No")}</Pill></td>)},
   {key:"status", label:"Status", render:(d)=>(<td><Pill tone={d.status==="Operational"?"teal":d.status==="Not Operational"?"danger":"gold"}>{d.status==="Others" && d.statusOthers ? d.statusOthers : d.status}</Pill>{d.statusYear && <div className="cell-sub">as of {d.statusYear}</div>}</td>)},
 ];
 const ESTAB_FILTER_FIELDS = [
