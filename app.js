@@ -170,6 +170,7 @@ const OPERATIONAL_OPTIONS = ["Operational","Not Operational","Under Maintenance"
 // Attractions only: every choice list also offers "Not Applicable" (for sites where the field does not apply)
 const NOT_APPLICABLE = "Not Applicable";
 const ATTR_TOURLISTA_OPTIONS = [...TOURLISTA_OPTIONS, NOT_APPLICABLE];
+const ESTAB_TOURLISTA_OPTIONS = ATTR_TOURLISTA_OPTIONS;   // Enterprises also offer "Not Applicable"
 const ATTR_OPERATIONAL_OPTIONS = [...OPERATIONAL_OPTIONS, NOT_APPLICABLE];
 const PET_FRIENDLY_OPTIONS = ["Yes","No"];
 // Facilities (physical places / structures) an establishment has on its premises (tick all that apply; anything else goes in "Other facilities").
@@ -1281,7 +1282,7 @@ function parseImportedWorkbook(wb){
       status, statusOthers: status==="Others" ? stripListPrefix(row["Status of Enterprise"]) : "",
       statusYear: String(row["Status As of Year"]||"").trim(),
       year: String(row["Year Established / Registered"]||"").trim(),
-      tourlista: matchFromList(row["Registered on TourLISTA"], TOURLISTA_OPTIONS) === "Yes" ? "Yes" : "No",
+      tourlista: (()=>{ const m = matchFromList(row["Registered on TourLISTA"], ESTAB_TOURLISTA_OPTIONS); return ESTAB_TOURLISTA_OPTIONS.includes(m) ? m : "No"; })(),
       dateUpdated: excelValueToISODate(row["Date Updated"]) || "",
       amenities: amParsed.chosen,
       amenitiesOthers: [String(row["Other Amenities"]||"").trim(), ...amParsed.extra].filter(Boolean).join("; "),
@@ -2344,7 +2345,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       </Field>
       <Field label="Registered on TourLISTA?">
         <select value={f.tourlista||"No"} onChange={set("tourlista")}>
-          {TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
+          {ESTAB_TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
       {!hallsNA && (
@@ -2519,7 +2520,7 @@ ${row(fld("Number of Rooms", d.rooms), fld("Bed Capacity (Normal)", d.bedCapacit
 ${row(fld("Male Employees", d.maleEmployees), fld("Female Employees", d.femaleEmployees), fld("Total Employees", item ? totalEmp : ""))}
 ${row(fld("Year (Established / Registered)", d.year), fld("Date Updated", d.dateUpdated ? formatDateDisplay(d.dateUpdated) : ""), fld("Date of Inspection", ""))}
 <div class="inl"><b style="font-size:8.5pt">Pet Friendly?</b> ${check("Yes", item && d.petFriendly==="Yes")} ${check("No", item && d.petFriendly!=="Yes")}
-  &nbsp;&nbsp;<b style="font-size:8.5pt">Registered on TourLISTA?</b> ${check("Yes", item && d.tourlista==="Yes")} ${check("No", item && d.tourlista!=="Yes")}</div>
+  &nbsp;&nbsp;<b style="font-size:8.5pt">Registered on TourLISTA?</b> ${check("Yes", item && d.tourlista==="Yes")} ${check("No", item && d.tourlista!=="Yes" && d.tourlista!=="Not Applicable")} ${check("Not Applicable", item && d.tourlista==="Not Applicable")}</div>
 <div class="inl"><b style="font-size:8.5pt">Status of Enterprise</b> ${check("Operational", statusOn("Operational"))} ${check("Not Operational", statusOn("Not Operational"))} ${check("Others: " + (d.status==="Others" ? (d.statusOthers||"") : "__________________"), statusOn("Others"))} &nbsp;&nbsp;<b style="font-size:8.5pt">As of Year:</b> ${d.statusYear ? d.statusYear : "________"}</div>
 
 ${sec("C. Function Hall / Conference Hall Capacity")}
@@ -2625,7 +2626,7 @@ const ESTAB_COLS = [
   {key:"female", label:"Female", render:(d)=>(<td>{d.femaleEmployees}</td>)},
   {key:"totalEmp", label:"Total Employees", render:(d)=>(<td>{totalEmployees(d)}</td>)},
   {key:"type", label:"Type", render:(d)=>(<td>{d.type}</td>)},
-  {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":"gold"}>{d.tourlista==="Yes"?"Yes":"No"}</Pill></td>)},
+  {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
   {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":"gold"}>{d.petFriendly==="Yes"?"Yes":"No"}</Pill></td>)},
   {key:"status", label:"Status", render:(d)=>(<td><Pill tone={d.status==="Operational"?"teal":d.status==="Not Operational"?"danger":"gold"}>{d.status==="Others" && d.statusOthers ? d.statusOthers : d.status}</Pill>{d.statusYear && <div className="cell-sub">as of {d.statusYear}</div>}</td>)},
 ];
@@ -2672,7 +2673,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
       return [...new Set(pool.filter(Boolean))].sort();
     })(),
     classification: CLASSIFICATIONS,
-    tourlista: TOURLISTA_OPTIONS,
+    tourlista: ESTAB_TOURLISTA_OPTIONS,
     petFriendly: PET_FRIENDLY_OPTIONS,
     amenities: AMENITY_OPTIONS,
     facilities: FACILITY_OPTIONS,
