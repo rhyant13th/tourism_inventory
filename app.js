@@ -199,6 +199,11 @@ const AMENITY_TO_FACILITY = {
   "Gym / Fitness area": "Gym / Fitness room", "Spa / Massage": "Spa / Massage room",
   "Camping area": "Camping ground", "Souvenir shop": "Souvenir shop / Store",
 };
+// Pet Friendly: records never reviewed since "Not Verified" became the default: a plain "No" (or blank) becomes "Not Verified".
+function migratePetFriendly(d){
+  if(d && !d.petFriendlyChecked && (!d.petFriendly || d.petFriendly === "No")) return {...d, petFriendly: "Not Verified"};
+  return d;
+}
 function migrateAmenityFacilities(d){
   const am = Array.isArray(d && d.amenities) ? d.amenities : [];
   const moved = [];
@@ -1206,7 +1211,7 @@ function buildEstabRows(list){
     const latest = latestAccredEntry(d);
     return [
       i+1, d.name||"", d.proprietor||"", d.municipality||"", d.classification||"", d.type||"",
-      d.address||"", d.contact||"", d.email||"", d.rooms||"", d.bedCapacityNormal||"", d.bedCapacityAdjusted||"", d.petFriendly||"No", hallsToText(getHalls(d)), d.maleEmployees||"", d.femaleEmployees||"",
+      d.address||"", d.contact||"", d.email||"", d.rooms||"", d.bedCapacityNormal||"", d.bedCapacityAdjusted||"", d.petFriendly||"Not Verified", hallsToText(getHalls(d)), d.maleEmployees||"", d.femaleEmployees||"",
       totalEmployees(d), d.remarks||"", d.year||"", getAccredState(d), getAccredState(d),
       (latest && latest.type)||"", (latest && latest.number)||"", isoToDateObj(latest && latest.validity), accredHistoryToText(getAccredHistory(d)),
       establishmentAccreditedYears(d).join(", "),
@@ -1355,7 +1360,8 @@ function parseImportedWorkbook(wb){
       rooms: String(row["Number of Rooms"]||"").trim(),
       bedCapacityNormal: String(row["Bed Capacity (Normal)"]||"").trim(),
       bedCapacityAdjusted: String(row["Bed Capacity (Adjusted)"]||"").trim(),
-      petFriendly: (()=>{ const m = matchFromList(row["Pet Friendly"], PET_FRIENDLY_OPTIONS); return PET_FRIENDLY_OPTIONS.includes(m) ? m : "No"; })(),
+      petFriendly: (()=>{ const m = matchFromList(row["Pet Friendly"], PET_FRIENDLY_OPTIONS); return PET_FRIENDLY_OPTIONS.includes(m) ? m : "Not Verified"; })(),
+      petFriendlyChecked: true,
       functionHalls: parseHallsText(row["Function Hall / Conference Hall Capacity (Name: Capacity; ...)"]),
       maleEmployees: String(row["Male Employees"]||"").trim(),
       femaleEmployees: String(row["Female Employees"]||"").trim(), remarks: String(row["Remarks"]||"").trim(),
@@ -2167,7 +2173,7 @@ function FieldVisibilityMenu({columns, filterFields, hidden, onToggle, onReset})
 
 const emptyEstablishment = {
   name: "", proprietor: "", email: "", municipality: "", classification: "",
-  type: "", address: "", contact: "", rooms: "", bedCapacityNormal: "", bedCapacityAdjusted: "", petFriendly: "No", amenities: [], amenitiesOthers: "", facilities: [], facilitiesOthers: "", functionHalls: [], maleEmployees: "",
+  type: "", address: "", contact: "", rooms: "", bedCapacityNormal: "", bedCapacityAdjusted: "", petFriendly: "Not Verified", amenities: [], amenitiesOthers: "", facilities: [], facilitiesOthers: "", functionHalls: [], maleEmployees: "",
   femaleEmployees: "", remarks: "",
   accredHistory: [], status: "Operational", statusOthers: "", statusYear: CURRENT_YEAR_TEXT, year: "",
   tourlista: "No"
@@ -2291,7 +2297,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
   const hideRoomsBeds = f.classification === "Secondary Enterprises" && f.type !== FARM_TOURISM_CAMP;   // Secondary: rooms / beds only for Farm Tourism Camp
 
   const finalizeSave = (cleanedForm) => {
-    cleanedForm = {...cleanedForm, dateUpdated: dateToISO(new Date())};   // Date Updated is set automatically on every save
+    cleanedForm = {...cleanedForm, petFriendly: cleanedForm.petFriendly || "Not Verified", petFriendlyChecked: true, dateUpdated: dateToISO(new Date())};   // Date Updated is set automatically on every save
     if(mode === "edit"){
       const changes = diffEstablishment(initialSnapshotRef.current, cleanedForm);
       if(changes.length === 0){
@@ -2407,7 +2413,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       {!hideRoomsBeds && <Field label="Bed Capacity (Normal)"><input type="text" value={f.bedCapacityNormal||""} onChange={set("bedCapacityNormal")} placeholder="0" disabled={isNA("bedCapacityNormal")} /></Field>}
       {!hideRoomsBeds && <Field label="Bed Capacity (Adjusted)"><input type="text" value={f.bedCapacityAdjusted||""} onChange={set("bedCapacityAdjusted")} placeholder="0" disabled={isNA("bedCapacityAdjusted")} /></Field>}
       <Field label="Pet Friendly?">
-        <select value={f.petFriendly||"No"} onChange={set("petFriendly")}>
+        <select value={f.petFriendly||"Not Verified"} onChange={set("petFriendly")}>
           {PET_FRIENDLY_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
@@ -2607,7 +2613,7 @@ ${sec("B. Capacity, Employees and Status")}
 ${row(fld("Number of Rooms", d.rooms), fld("Bed Capacity (Normal)", d.bedCapacityNormal), fld("Bed Capacity (Adjusted)", d.bedCapacityAdjusted))}
 ${row(fld("Male Employees", d.maleEmployees), fld("Female Employees", d.femaleEmployees), fld("Total Employees", item ? totalEmp : ""))}
 ${row(fld("Year (Established / Registered)", d.year), fld("Date Updated", d.dateUpdated ? formatDateDisplay(d.dateUpdated) : ""), fld("Date of Inspection", ""))}
-<div class="inl"><b style="font-size:8.5pt">Pet Friendly?</b> ${check("Yes", item && d.petFriendly==="Yes")} ${check("No", item && d.petFriendly!=="Yes" && d.petFriendly!=="Not Verified")} ${check("Not Verified", item && d.petFriendly==="Not Verified")}
+<div class="inl"><b style="font-size:8.5pt">Pet Friendly?</b> ${check("Yes", item && d.petFriendly==="Yes")} ${check("No", item && d.petFriendly==="No")} ${check("Not Verified", item && d.petFriendly!=="Yes" && d.petFriendly!=="No")}
   &nbsp;&nbsp;<b style="font-size:8.5pt">Registered on TourLISTA?</b> ${check("Yes", item && d.tourlista==="Yes")} ${check("No", item && d.tourlista!=="Yes" && d.tourlista!=="Not Applicable")} ${check("Not Applicable", item && d.tourlista==="Not Applicable")}</div>
 <div class="inl"><b style="font-size:8.5pt">Status of Enterprise</b> ${check("Operational", statusOn("Operational"))} ${check("Not Operational", statusOn("Not Operational"))} ${check("Others: " + (d.status==="Others" ? (d.statusOthers||"") : "__________________"), statusOn("Others"))} &nbsp;&nbsp;<b style="font-size:8.5pt">As of Year:</b> ${d.statusYear ? d.statusYear : "________"}</div>
 
@@ -2662,7 +2668,7 @@ function EstablishmentViewInfo({item, onEdit, onClose, isAdmin}){
       <ViewField label="Number of Rooms" value={item.rooms} />
       <ViewField label="Bed Capacity (Normal)" value={item.bedCapacityNormal} />
       <ViewField label="Bed Capacity (Adjusted)" value={item.bedCapacityAdjusted} />
-      <ViewField label="Pet Friendly?" value={item.petFriendly||"No"} />
+      <ViewField label="Pet Friendly?" value={item.petFriendly||"Not Verified"} />
       <ViewField label="Amenities" value={(Array.isArray(item.amenities) && item.amenities.length) ? item.amenities.join(", ") : "—"} />
       <ViewField label="Other Amenities" value={item.amenitiesOthers || "—"} />
       <ViewField label="Facilities" value={(Array.isArray(item.facilities) && item.facilities.length) ? item.facilities.join(", ") : "—"} />
@@ -2715,7 +2721,7 @@ const ESTAB_COLS = [
   {key:"totalEmp", label:"Total Employees", render:(d)=>(<td>{totalEmployees(d)}</td>)},
   {key:"type", label:"Type", render:(d)=>(<td>{d.type}</td>)},
   {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
-  {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":(d.petFriendly==="Not Verified"?"grey":"gold")}>{d.petFriendly==="Yes"?"Yes":(d.petFriendly==="Not Verified"?"Not Verified":"No")}</Pill></td>)},
+  {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":(d.petFriendly==="No"?"gold":"grey")}>{d.petFriendly==="Yes"?"Yes":(d.petFriendly==="No"?"No":"Not Verified")}</Pill></td>)},
   {key:"status", label:"Status", render:(d)=>(<td><Pill tone={d.status==="Operational"?"teal":d.status==="Not Operational"?"danger":"gold"}>{d.status==="Others" && d.statusOthers ? d.statusOthers : d.status}</Pill>{d.statusYear && <div className="cell-sub">as of {d.statusYear}</div>}</td>)},
 ];
 const ESTAB_FILTER_FIELDS = [
@@ -2786,7 +2792,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
     if(!matchSel(filters.status, d.status)) return false;
     if(!matchSel(filters.statusYear, d.statusYear||"")) return false;
     if(!matchSel(filters.tourlista, d.tourlista||"No")) return false;
-    if(!matchSel(filters.petFriendly, d.petFriendly||"No")) return false;
+    if(!matchSel(filters.petFriendly, d.petFriendly||"Not Verified")) return false;
     const wantAm = filterSel(filters.amenities);   // an enterprise must have ALL the ticked amenities
     if(wantAm.length && !wantAm.every(a => (d.amenities||[]).includes(a))) return false;
     const wantFac = filterSel(filters.facilities);   // an enterprise must have ALL the ticked facilities
@@ -6727,7 +6733,7 @@ function App(){
     loadInventoryFromCloud().then(data => {
       if(cancelled) return;
       if(data){
-        setEstablishments((Array.isArray(data.establishments) ? data.establishments : []).map(d => migrateAmenityFacilities({...d, status: normalizeEstabStatus(d.status), accredHistory: getAccredHistory(d)})));
+        setEstablishments((Array.isArray(data.establishments) ? data.establishments : []).map(d => migratePetFriendly(migrateAmenityFacilities({...d, status: normalizeEstabStatus(d.status), accredHistory: getAccredHistory(d)}))));
         setAttractions(Array.isArray(data.attractions) ? data.attractions : []);
         setCbtos(Array.isArray(data.cbtos) ? data.cbtos : []);
         setOfficers(Array.isArray(data.officers) ? data.officers : []);
