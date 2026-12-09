@@ -666,6 +666,29 @@ function accredLevelsForClassification(classification){
   return classification==="Secondary Enterprises" ? SECONDARY_ACCRED_LEVELS : PRIMARY_ACCRED_LEVELS;
 }
 
+// "DOT List As Of" input of one accreditation period + an "Add As Of" button for more than one As Of date.
+function AsOfDatesField({h, idx, update}){
+  const more = Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore : [];
+  const setMore = (arr) => update(idx, "dotAsOfMore", arr);
+  return (
+    <div style={{flex:"1 1 170px"}}>
+      <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>DOT List As Of</div>
+      <input type="date" value={h.dotAsOf||""} onChange={(e)=>update(idx,"dotAsOf",e.target.value)} />
+      {more.map((v,i)=>(
+        <div key={i} style={{display:"flex", gap:4, alignItems:"center", marginTop:6}}>
+          <input type="date" value={v||""} onChange={(e)=>{ const a = more.slice(); a[i] = e.target.value; setMore(a); }} />
+          <button type="button" className="btn-ghost" title="Remove this As Of date" onClick={()=>{ const a = more.slice(); a.splice(i,1); setMore(a); }}>
+            <Icon d={ICONS.trash} size={13} color="#A8442D" />
+          </button>
+        </div>
+      ))}
+      <button type="button" className="btn btn-outline-teal btn-sm" style={{marginTop:6}} onClick={()=>setMore([...more, ""])}>
+        <Icon d={ICONS.plus} size={12} color="#1C6B6E" /> Add As Of
+      </button>
+    </div>
+  );
+}
+
 function normalizeAccredHistory(list){
   const seen = new Set();
   const cleaned = [];
@@ -675,20 +698,34 @@ function normalizeAccredHistory(list){
     const accredDate = String((h && h.accredDate) || "").trim();
     const validity = String((h && h.validity) || "").trim();
     const dotAsOf = String((h && h.dotAsOf) || "").trim();
-    if(!type && !number && !accredDate && !validity && !dotAsOf) return;
-    const key = type + "|" + number + "|" + accredDate + "|" + validity + "|" + dotAsOf;
+    // extra "As Of" dates added with the "Add As Of" button (the first one stays in dotAsOf)
+    const dotAsOfMore = Array.from(new Set((Array.isArray(h && h.dotAsOfMore) ? h.dotAsOfMore : [])
+      .map(x => String(x||"").trim()).filter(x => x && x !== dotAsOf))).sort();
+    if(!type && !number && !accredDate && !validity && !dotAsOf && !dotAsOfMore.length) return;
+    const key = type + "|" + number + "|" + accredDate + "|" + validity + "|" + dotAsOf + "|" + dotAsOfMore.join("~");
     if(seen.has(key)) return;
     seen.add(key);
-    cleaned.push({ type, number, accredDate, validity, dotAsOf });
+    cleaned.push({ type, number, accredDate, validity, dotAsOf, dotAsOfMore });
   });
   return cleaned.sort((a,b)=> (a.validity||"").localeCompare(b.validity||""));
 }
+
+// Every "As Of" date of one accreditation period (the main DOT List As Of + the extra ones), oldest first.
+function accredAllAsOf(h){
+  const s = new Set();
+  if(h && h.dotAsOf) s.add(h.dotAsOf);
+  (Array.isArray(h && h.dotAsOfMore) ? h.dotAsOfMore : []).forEach(x => { if(x) s.add(x); });
+  return Array.from(s).sort();
+}
+function accredLatestAsOf(h){ const a = accredAllAsOf(h); return a.length ? a[a.length-1] : ""; }
+function accredAsOfText(h){ return accredAllAsOf(h).map(formatDateDisplay).join(", "); }
 
 // First day an accreditation is counted from: its Date Accredited, else the date of the
 // DOT list it came with, else (when neither is on file) the start of the current year (if still valid) or of its validity year.
 function accredEntryStartISO(h){
   if(h && h.accredDate) return h.accredDate;
-  if(h && h.dotAsOf) return h.dotAsOf;
+  const asOfs = accredAllAsOf(h);
+  if(asOfs.length) return asOfs[0];
   if(!h || !h.validity) return "";
   const today = todayISO();
   return (h.validity >= today ? today.slice(0,4) : h.validity.slice(0,4)) + "-01-01";
@@ -828,7 +865,7 @@ function accredStatusTone(st){
 }
 
 function accredEntryKey(h){
-  return [h.type||"", h.number||"", h.accredDate||"", h.validity||"", h.dotAsOf||""].join("|");
+  return [h.type||"", h.number||"", h.accredDate||"", h.validity||"", h.dotAsOf||"", (h.dotAsOfMore||[]).join("~")].join("|");
 }
 
 // Checks the accreditation periods typed in a form. Periods that were already on file
@@ -839,7 +876,7 @@ function validateAccredEntries(list, baselineList){
   for(const h of cleaned){
     if(known.has(accredEntryKey(h))) continue;
     if(!h.type) return "Please select the Level of Accreditation for each accreditation period.";
-    if(!h.accredDate && !h.dotAsOf && !h.validity) return "Please enter at least one date for each accreditation period (Date Accredited, DOT List As Of or Valid Until) so it can be counted in the right year.";
+    if(!h.accredDate && !accredAllAsOf(h).length && !h.validity) return "Please enter at least one date for each accreditation period (Date Accredited, DOT List As Of or Valid Until) so it can be counted in the right year.";
     if(h.accredDate && h.validity && h.validity < h.accredDate) return "Valid Until cannot be earlier than the Date Accredited.";
   }
   return "";
@@ -937,7 +974,7 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
       const hist = getAccredHistory(d);
       hist.forEach(h=>{
         // Choosing a DOT list lists everything that came with that file (year / month do not limit it)
-        if(dotSel.length){ if(!dotSel.includes(h.dotAsOf)) return; }
+        if(dotSel.length){ if(!accredAllAsOf(h).some(x => dotSel.includes(x))) return; }
         else if(!accredPeriodInScope(h, year, month)) return;
         const status = accredPeriodStatus(h, year);
         if(periodSel.length && !periodSel.includes(status)) return;
@@ -954,11 +991,11 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
   // accreditation in force = the one with the latest Valid Until (ties: later DOT date, then later Date Accredited).
   const better = (a, b) =>
     ((a.h.validity||"").localeCompare(b.h.validity||"")) ||
-    ((a.h.dotAsOf||"").localeCompare(b.h.dotAsOf||"")) ||
+    (accredLatestAsOf(a.h).localeCompare(accredLatestAsOf(b.h))) ||
     ((a.h.accredDate||"").localeCompare(b.h.accredDate||""));
   const best = new Map();
   rows.forEach(r=>{
-    const yr = dotSel.length ? String(yearOfISO(r.h.dotAsOf)) : String(year);   // with a DOT filter, group by the DOT list's year
+    const yr = dotSel.length ? String(yearOfISO(accredAllAsOf(r.h).filter(x => dotSel.includes(x))[0])) : String(year);   // with a DOT filter, group by the DOT list's year
     const key = r.d.id + "|" + yr;
     const cur = best.get(key);
     if(!cur || better(r, cur) > 0) best.set(key, r);
@@ -1002,7 +1039,7 @@ function accredEntryLabel(h){
 
 function accredHistoryToText(list){
   return normalizeAccredHistory(list)
-    .map(h => [h.type||"", h.number||"", h.accredDate||"", h.validity||"", h.dotAsOf||""].join("|"))
+    .map(h => [h.type||"", h.number||"", h.accredDate||"", h.validity||"", h.dotAsOf||"", (h.dotAsOfMore||[]).join("~")].join("|"))
     .join("; ");
 }
 
@@ -1017,6 +1054,7 @@ function parseAccredHistoryText(v){
       accredDate: excelValueToISODate((parts[2]||"").trim()),
       validity: excelValueToISODate((parts[3]||"").trim()),
       dotAsOf: excelValueToISODate((parts[4]||"").trim()),
+      dotAsOfMore: (parts[5]||"").split("~").map(x => excelValueToISODate(x.trim())).filter(Boolean),
     };
   }));
 }
@@ -1979,7 +2017,7 @@ function buildAccreditationPrint(rows, filters){
       printCell(r.h && r.h.type), printCell(r.h && r.h.number),
       (r.h && r.h.accredDate) ? formatDateDisplay(r.h.accredDate) : "—",
       (r.h && r.h.validity) ? formatDateDisplay(r.h.validity) : "—",
-      (r.h && r.h.dotAsOf) ? formatDateDisplay(r.h.dotAsOf) : "—",
+      (r.h && accredAllAsOf(r.h).length) ? accredAsOfText(r.h) : "—",
       r.status,
     ]),
     colWidths: [4,16,8,9,10,8,11,8,8,8,10],
@@ -2015,7 +2053,7 @@ function buildEnterpriseAccreditationPrint(d){
       i+1, printCell(h.type), printCell(h.number),
       h.accredDate ? formatDateDisplay(h.accredDate) : "—",
       h.validity ? formatDateDisplay(h.validity) : "—",
-      h.dotAsOf ? formatDateDisplay(h.dotAsOf) : "—",
+      accredAllAsOf(h).length ? accredAsOfText(h) : "—",
       accredPeriodStatus(h, ""),
     ]),
     colWidths: [5,17,20,15,15,15,13],
@@ -2397,7 +2435,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
             Leave blank if the enterprise is not accredited. Add one period for every accreditation. Enter at least one date. DOT List As Of = date of the DOT file where the enterprise first appeared. An accreditation is counted from its Date Accredited (or, if blank, its DOT List As Of date) up to its Valid Until month; with no Valid Until, it is counted only in the year of that date.
           </div>
           {(f.accredHistory||[]).map((h, idx)=>(
-            <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-end", marginBottom:8, flexWrap:"wrap"}}>
+            <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-start", marginBottom:8, flexWrap:"wrap"}}>
               <div style={{flex:"1 1 130px"}}>
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Level of Accreditation</div>
                 <select value={h.type} onChange={(e)=>updateHistoryEntry(idx,"type",e.target.value)} disabled={!f.classification}>
@@ -2417,11 +2455,8 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Valid Until</div>
                 <input type="date" value={h.validity} onChange={(e)=>updateHistoryEntry(idx,"validity",e.target.value)} />
               </div>
-              <div style={{flex:"1 1 140px"}}>
-                <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>DOT List As Of</div>
-                <input type="date" value={h.dotAsOf||""} onChange={(e)=>updateHistoryEntry(idx,"dotAsOf",e.target.value)} />
-              </div>
-              <button type="button" className="btn-ghost" onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
+              <AsOfDatesField h={h} idx={idx} update={updateHistoryEntry} />
+              <button type="button" className="btn-ghost" style={{marginTop:18}} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
                 <Icon d={ICONS.trash} color="#A8442D" />
               </button>
             </div>
@@ -2466,7 +2501,7 @@ function buildEstablishmentFormHTML(item){
   // Accreditation: always at least 3 lines
   const hist = (item ? getAccredHistory(d) : []).slice();
   while(hist.length < 3) hist.push({type:"", number:"", accredDate:"", validity:"", dotAsOf:""});
-  const histRows = hist.map(h => '<tr><td>' + esc(h.type) + '</td><td>' + esc(h.number) + '</td><td>' + esc(h.accredDate ? formatDateDisplay(h.accredDate) : "") + '</td><td>' + esc(h.validity ? formatDateDisplay(h.validity) : "") + '</td><td>' + esc(h.dotAsOf ? formatDateDisplay(h.dotAsOf) : "") + '</td></tr>').join("");
+  const histRows = hist.map(h => '<tr><td>' + esc(h.type) + '</td><td>' + esc(h.number) + '</td><td>' + esc(h.accredDate ? formatDateDisplay(h.accredDate) : "") + '</td><td>' + esc(h.validity ? formatDateDisplay(h.validity) : "") + '</td><td>' + esc(accredAsOfText(h)) + '</td></tr>').join("");
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Enterprise Inspection Form${d.name ? " - " + esc(d.name) : ""}</title>
 <style>
@@ -5229,7 +5264,7 @@ function AccredHistoryTable({list}){
                 <td>{h.number||"—"}</td>
                 <td>{h.accredDate?formatDateDisplay(h.accredDate):"—"}</td>
                 <td>{h.validity?formatDateDisplay(h.validity):"—"}</td>
-                <td>{h.dotAsOf?formatDateDisplay(h.dotAsOf):"—"}</td>
+                <td>{accredAllAsOf(h).length ? accredAsOfText(h) : "—"}</td>
                 <td><Pill tone={accredStatusTone(st)}>{st}</Pill></td>
               </tr>
             );
@@ -5389,7 +5424,7 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
             Record every past accreditation period — level, number, accreditation date, and validity date. All records are kept; the latest appears first.
           </div>
           {sortedAccredHistoryForForm(f.accredHistory).map(({h, idx})=>(
-            <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-end", marginBottom:8, flexWrap:"wrap"}}>
+            <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-start", marginBottom:8, flexWrap:"wrap"}}>
               <div style={{flex:"1 1 130px"}}>
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Level of Accreditation</div>
                 <select value={h.type} onChange={(e)=>updateHistoryEntry(idx,"type",e.target.value)}>
@@ -5409,14 +5444,11 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Valid Until</div>
                 <input type="date" value={h.validity} onChange={(e)=>updateHistoryEntry(idx,"validity",e.target.value)} />
               </div>
-              <div style={{flex:"1 1 140px"}}>
-                <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>DOT List As Of</div>
-                <input type="date" value={h.dotAsOf||""} onChange={(e)=>updateHistoryEntry(idx,"dotAsOf",e.target.value)} />
-              </div>
+              <AsOfDatesField h={h} idx={idx} update={updateHistoryEntry} />
               <div style={{flex:"1 1 110px", fontSize:12, color:"var(--subtext)"}}>
                 {accredEntryCoverageYears(h).length>0 ? ("Covers: " + accredEntryCoverageYears(h).join(", ")) : ""}
               </div>
-              <button type="button" className="btn-ghost" onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
+              <button type="button" className="btn-ghost" style={{marginTop:18}} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
                 <Icon d={ICONS.trash} color="#A8442D" />
               </button>
             </div>
@@ -5584,14 +5616,14 @@ function AccreditationSection({data, setData, isAdmin}){
   }, [data, filters, statYear, monthSel.join("|")]);
   const dotOptions = useMemo(()=>{
     const ds = new Set();
-    data.forEach(d=>getAccredHistory(d).forEach(h=>{ if(h.dotAsOf) ds.add(h.dotAsOf); }));
+    data.forEach(d=>getAccredHistory(d).forEach(h=>{ accredAllAsOf(h).forEach(x => ds.add(x)); }));
     return Array.from(ds).sort().reverse();
   }, [data]);
   // Enterprises that came with each DOT list received in the selected year
   const dotSummary = useMemo(()=>{
     const m = {};
     scoped.forEach(d=>getAccredHistory(d).forEach(h=>{
-      if(h.dotAsOf && isoInPeriod(h.dotAsOf, statYear, "")){ (m[h.dotAsOf] = m[h.dotAsOf] || new Set()).add(d.id); }
+      accredAllAsOf(h).forEach(x => { if(isoInPeriod(x, statYear, "")){ (m[x] = m[x] || new Set()).add(d.id); } });
     }));
     return Object.entries(m).map(([date,set])=>({date, count:set.size})).sort((a,b)=>a.date.localeCompare(b.date));
   }, [scoped, statYear]);
@@ -5761,7 +5793,7 @@ function AccreditationSection({data, setData, isAdmin}){
             ) : (
               <div className="table-wrap">
                 <table style={{minWidth:"auto"}}>
-                  <thead><tr><th>DOT List As Of</th><th>Enterprises Added</th><th></th></tr></thead>
+                  <thead><tr><th>DOT List As Of</th><th>Enterprises Listed</th><th></th></tr></thead>
                   <tbody>
                     {dotSummary.map((r,i)=>(
                       <tr key={r.date} className={i%2?"odd":""}>
@@ -5861,7 +5893,7 @@ function AccreditationSection({data, setData, isAdmin}){
                   </td>
                   <td>{r.h && r.h.accredDate ? formatDateDisplay(r.h.accredDate) : "—"}</td>
                   <td>{r.h && r.h.validity ? formatDateDisplay(r.h.validity) : "—"}</td>
-                  <td>{r.h && r.h.dotAsOf ? formatDateDisplay(r.h.dotAsOf) : "—"}</td>
+                  <td>{r.h && accredAllAsOf(r.h).length ? accredAsOfText(r.h) : "—"}</td>
                   <td>
                     <Pill tone={accredStatusTone(r.status)}>{r.status}</Pill>
                     {r.expiryIn && <div className="cell-sub">{r.status==="Expired" ? "Expired " : "Expires "}{monthSel.length ? "in the selected month" + (monthSel.length===1 ? "" : "s") : "in " + statYear}</div>}
