@@ -668,24 +668,24 @@ function accredLevelsForClassification(classification){
 
 // "DOT List As Of" input of one accreditation period + an "Add As Of" button for more than one As Of date.
 function AsOfDatesField({h, idx, update}){
-  // all As Of dates of this period in one list, shown latest to oldest (an empty new one stays on top)
+  // dates stay where they are while typing; when you leave this box they are sorted latest to oldest
   const vals = [h.dotAsOf||""].concat(Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore.map(x => x||"") : []);
-  const order = vals.map((v,i)=>({v,i})).sort((a,b)=> (b.v || "\uffff").localeCompare(a.v || "\uffff"));
   const commit = (arr) => { update(idx, "dotAsOf", arr[0] || ""); update(idx, "dotAsOfMore", arr.slice(1)); };
+  const noFocusSteal = (e) => e.preventDefault();   // keeps buttons from moving rows before the click lands
   return (
-    <div style={{flex:"1 1 170px"}}>
+    <div style={{flex:"1 1 170px"}} onBlur={(e)=>{ if(e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return; commit(accredSortAsOfValues(vals)); }}>
       <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>DOT List As Of</div>
-      {order.map(({v,i}, n)=>(
-        <div key={i} style={{display:"flex", gap:4, alignItems:"center", marginTop: n ? 6 : 0}}>
+      {vals.map((v,i)=>(
+        <div key={i} style={{display:"flex", gap:4, alignItems:"center", marginTop: i ? 6 : 0}}>
           <input type="date" value={v} onChange={(e)=>{ const a = vals.slice(); a[i] = e.target.value; commit(a); }} />
           {vals.length > 1 && (
-            <button type="button" className="btn-ghost" title="Remove this As Of date" onClick={()=>{ const a = vals.slice(); a.splice(i,1); commit(a); }}>
+            <button type="button" className="btn-ghost" title="Remove this As Of date" onMouseDown={noFocusSteal} onClick={()=>{ const a = vals.slice(); a.splice(i,1); commit(a); }}>
               <Icon d={ICONS.trash} size={13} color="#A8442D" />
             </button>
           )}
         </div>
       ))}
-      <button type="button" className="btn btn-outline-teal btn-sm" style={{marginTop:6}} onClick={()=>commit(vals.concat([""]))}>
+      <button type="button" className="btn btn-outline-teal btn-sm" style={{marginTop:6}} onMouseDown={noFocusSteal} onClick={()=>commit([""].concat(vals))}>
         <Icon d={ICONS.plus} size={12} color="#1C6B6E" /> Add As Of
       </button>
     </div>
@@ -700,10 +700,11 @@ function normalizeAccredHistory(list){
     const number = String((h && h.number) || "").trim();
     const accredDate = String((h && h.accredDate) || "").trim();
     const validity = String((h && h.validity) || "").trim();
-    const dotAsOf = String((h && h.dotAsOf) || "").trim();
-    // extra "As Of" dates added with the "Add As Of" button (the first one stays in dotAsOf)
-    const dotAsOfMore = Array.from(new Set((Array.isArray(h && h.dotAsOfMore) ? h.dotAsOfMore : [])
-      .map(x => String(x||"").trim()).filter(x => x && x !== dotAsOf))).sort().reverse();
+    // all "As Of" dates (main + the ones added with "Add As Of"): newest in dotAsOf, the rest newest-to-oldest in dotAsOfMore
+    const allAsOf = Array.from(new Set([(h && h.dotAsOf)].concat(Array.isArray(h && h.dotAsOfMore) ? h.dotAsOfMore : [])
+      .map(x => String(x||"").trim()).filter(Boolean))).sort().reverse();
+    const dotAsOf = allAsOf[0] || "";
+    const dotAsOfMore = allAsOf.slice(1);
     if(!type && !number && !accredDate && !validity && !dotAsOf && !dotAsOfMore.length) return;
     const key = type + "|" + number + "|" + accredDate + "|" + validity + "|" + dotAsOf + "|" + dotAsOfMore.join("~");
     if(seen.has(key)) return;
@@ -1027,6 +1028,26 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
 function accredEntrySortKey(entry){
   const k = (entry && (entry.accredDate || accredLatestAsOf(entry) || entry.validity)) || "";
   return k + "|" + ((entry && entry.validity) || "");   // latest first; same start -> later Valid Until first
+}
+
+// Sort As Of dates inside one period: latest to oldest, empty boxes last.
+function accredSortAsOfValues(vals){
+  const filled = Array.from(new Set(vals.filter(Boolean))).sort().reverse();
+  const blanks = vals.filter(x => !x).length;
+  return filled.concat(blanks ? [""] : []);
+}
+// Run after the user has finished typing (focus left the accreditation area): As Of dates and periods latest to oldest.
+function accredSortAfterTyping(list){
+  const arr = (list||[]).map(h => {
+    const v = accredSortAsOfValues([h.dotAsOf||""].concat(Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore.map(x => x||"") : []));
+    return {...h, dotAsOf: v[0] || "", dotAsOfMore: v.slice(1)};
+  });
+  return sortedAccredHistoryForForm(arr).map(x => x.h);
+}
+
+// Accreditation periods for an encoding form: latest to oldest, As Of dates latest to oldest (sorted once when the form opens, not while typing)
+function accredHistoryForForm(d){
+  return sortAccredHistoryDesc(getAccredHistory(d));
 }
 
 function sortAccredHistoryDesc(list){
@@ -2164,10 +2185,10 @@ function applyTourGuideAutoFields(obj){
 
 function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDirtyChange}){
   // A new enterprise starts with one empty accreditation row so the fields are visible right away.
-  const [f, setF] = useState(() => applyTourGuideAutoFields(initial ? {...initial, accredHistory: getAccredHistory(initial)} : {...emptyEstablishment, accredHistory: [{type:"", number:"", accredDate:"", validity:"", dotAsOf:""}]}));
+  const [f, setF] = useState(() => applyTourGuideAutoFields(initial ? {...initial, accredHistory: accredHistoryForForm(initial)} : {...emptyEstablishment, accredHistory: [{type:"", number:"", accredDate:"", validity:"", dotAsOf:""}]}));
   const [dupeWarning, setDupeWarning] = useState(null);
   const [confirmSave, setConfirmSave] = useState(null);
-  const initialSnapshotRef = useRef(applyTourGuideAutoFields(initial ? {...initial, accredHistory: getAccredHistory(initial)} : emptyEstablishment));
+  const initialSnapshotRef = useRef(applyTourGuideAutoFields(initial ? {...initial, accredHistory: accredHistoryForForm(initial)} : emptyEstablishment));
 
   useEffect(() => {
     if(typeof onDirtyChange !== "function") return;
@@ -2197,7 +2218,11 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
   };
 
   const addHistoryEntry = () => {
-    setF(prev => ({...prev, accredHistory: [...(prev.accredHistory||[]), {type:"", number:"", accredDate:"", validity:"", dotAsOf:""}]}));
+    setF(prev => ({...prev, accredHistory: [{type:"", number:"", accredDate:"", validity:"", dotAsOf:""}, ...(prev.accredHistory||[])]}));
+  };
+  const sortHistoryAfterTyping = (e) => {
+    if(e && e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;   // still inside the accreditation area
+    setF(prev => ({...prev, accredHistory: accredSortAfterTyping(prev.accredHistory)}));
   };
   const updateHistoryEntry = (idx, key, value) => {
     setF(prev => {
@@ -2443,7 +2468,8 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           <div style={{fontSize:11, color:"var(--subtext)", marginTop:-2, marginBottom:8}}>
             Leave blank if the enterprise is not accredited. Add one period for every accreditation. Enter at least one date. DOT List As Of = date of the DOT file where the enterprise first appeared. An accreditation is counted from its Date Accredited (or, if blank, its DOT List As Of date) up to its Valid Until month; with no Valid Until, it is counted only in the year of that date.
           </div>
-          {sortedAccredHistoryForForm(f.accredHistory).map(({h, idx})=>(
+          <div onBlur={sortHistoryAfterTyping}>
+          {(f.accredHistory||[]).map((h, idx)=>(
             <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-start", marginBottom:8, flexWrap:"wrap"}}>
               <div style={{flex:"1 1 130px"}}>
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Level of Accreditation</div>
@@ -2465,12 +2491,13 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
                 <input type="date" value={h.validity} onChange={(e)=>updateHistoryEntry(idx,"validity",e.target.value)} />
               </div>
               <AsOfDatesField h={h} idx={idx} update={updateHistoryEntry} />
-              <button type="button" className="btn-ghost" style={{marginTop:18}} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
+              <button type="button" className="btn-ghost" style={{marginTop:18}} onMouseDown={(e)=>e.preventDefault()} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
                 <Icon d={ICONS.trash} color="#A8442D" />
               </button>
             </div>
           ))}
-          <button type="button" className="btn btn-outline-teal" onClick={addHistoryEntry}>
+          </div>
+          <button type="button" className="btn btn-outline-teal" onMouseDown={(e)=>e.preventDefault()} onClick={addHistoryEntry}>
             <Icon d={ICONS.plus} size={13} color="#1C6B6E" /> Add Accreditation Period
           </button>
         </Field>
@@ -5330,9 +5357,9 @@ function AccreditationViewInfo({item, onEdit, onClose, isAdmin}){
 }
 
 function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
-  const [f, setF] = useState(() => ({...initial, accredHistory: getAccredHistory(initial)}));
+  const [f, setF] = useState(() => ({...initial, accredHistory: accredHistoryForForm(initial)}));
   const [confirmSave, setConfirmSave] = useState(null);
-  const initialSnapshotRef = useRef({...initial, accredHistory: getAccredHistory(initial)});
+  const initialSnapshotRef = useRef({...initial, accredHistory: accredHistoryForForm(initial)});
 
   useEffect(() => {
     if(typeof onDirtyChange !== "function") return;
@@ -5340,7 +5367,11 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
   }, [f]);
 
   const addHistoryEntry = () => {
-    setF(prev => ({...prev, accredHistory: [...(prev.accredHistory||[]), {type:"", number:"", accredDate:"", validity:"", dotAsOf:""}]}));
+    setF(prev => ({...prev, accredHistory: [{type:"", number:"", accredDate:"", validity:"", dotAsOf:""}, ...(prev.accredHistory||[])]}));
+  };
+  const sortHistoryAfterTyping = (e) => {
+    if(e && e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;   // still inside the accreditation area
+    setF(prev => ({...prev, accredHistory: accredSortAfterTyping(prev.accredHistory)}));
   };
   const updateHistoryEntry = (idx, key, value) => {
     setF(prev => {
@@ -5432,7 +5463,8 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
           <div style={{fontSize:11, color:"var(--subtext)", marginTop:-2, marginBottom:8}}>
             Record every past accreditation period — level, number, accreditation date, and validity date. All records are kept; the latest appears first.
           </div>
-          {sortedAccredHistoryForForm(f.accredHistory).map(({h, idx})=>(
+          <div onBlur={sortHistoryAfterTyping}>
+          {(f.accredHistory||[]).map((h, idx)=>(
             <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-start", marginBottom:8, flexWrap:"wrap"}}>
               <div style={{flex:"1 1 130px"}}>
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Level of Accreditation</div>
@@ -5457,15 +5489,16 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
               <div style={{flex:"1 1 110px", fontSize:12, color:"var(--subtext)"}}>
                 {accredEntryCoverageYears(h).length>0 ? ("Covers: " + accredEntryCoverageYears(h).join(", ")) : ""}
               </div>
-              <button type="button" className="btn-ghost" style={{marginTop:18}} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
+              <button type="button" className="btn-ghost" style={{marginTop:18}} onMouseDown={(e)=>e.preventDefault()} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
                 <Icon d={ICONS.trash} color="#A8442D" />
               </button>
             </div>
           ))}
+          </div>
           {(!f.accredHistory || f.accredHistory.length===0) && (
             <div style={{fontSize:12, color:"var(--subtext)", marginBottom:8}}>No accreditation history recorded yet.</div>
           )}
-          <button type="button" className="btn btn-outline-teal" onClick={addHistoryEntry}>
+          <button type="button" className="btn btn-outline-teal" onMouseDown={(e)=>e.preventDefault()} onClick={addHistoryEntry}>
             <Icon d={ICONS.plus} size={13} color="#1C6B6E" /> Add Accreditation Period
           </button>
         </Field>
