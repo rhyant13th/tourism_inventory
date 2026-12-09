@@ -723,9 +723,9 @@ function accredAsOfText(h){ return accredAllAsOf(h).map(formatDateDisplay).join(
 // First day an accreditation is counted from: its Date Accredited, else the date of the
 // DOT list it came with, else (when neither is on file) the start of the current year (if still valid) or of its validity year.
 function accredEntryStartISO(h){
-  if(h && h.accredDate) return h.accredDate;
-  const asOfs = accredAllAsOf(h);
-  if(asOfs.length) return asOfs[0];
+  // the earliest of Date Accredited and every As Of date (so an As Of in 2022 counts the enterprise in 2022)
+  const starts = [h && h.accredDate].concat(accredAllAsOf(h)).filter(Boolean).sort();
+  if(starts.length) return starts[0];
   if(!h || !h.validity) return "";
   const today = todayISO();
   return (h.validity >= today ? today.slice(0,4) : h.validity.slice(0,4)) + "-01-01";
@@ -738,18 +738,22 @@ function accredEntryCoverageYears(entry){
   if(endY===null){
     // no Valid Until on file: counted only in the year of its Date Accredited / DOT list
     const y0 = yearOfISO(accredEntryStartISO(entry));
-    return y0===null ? [] : [String(y0)];
+    const ys = new Set(y0===null ? [] : [String(y0)]);
+    accredAllAsOf(entry).forEach(x => ys.add(String(yearOfISO(x))));
+    return Array.from(ys).sort();
   }
   const startY = yearOfISO(accredEntryStartISO(entry));
   const lo = Math.min(startY, endY), hi = Math.max(startY, endY);
-  const years = [];
-  for(let y=lo; y<=hi; y++) years.push(String(y));
-  return years;
+  const ys = new Set();
+  for(let y=lo; y<=hi; y++) ys.add(String(y));
+  accredAllAsOf(entry).forEach(x => ys.add(String(yearOfISO(x))));   // every As Of year also counts
+  return Array.from(ys).sort();
 }
 
 function accredEntryCoversMonth(h, year, month){
   const st = isoYM(accredEntryStartISO(h)), en = isoYM(h && h.validity);
   if(!st) return false;
+  if(accredAllAsOf(h).some(x => { const a = isoYM(x); return a && String(a.y)===String(year) && Number(a.m)===Number(month); })) return true;   // an As Of in that month
   if(!en) return String(year)===st.y && Number(month) >= st.m;   // no validity: from its start month to December of that year
   const a = Number(st.y)*12 + st.m, b = Number(en.y)*12 + en.m;
   const t = Number(year)*12 + Number(month);
