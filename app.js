@@ -724,13 +724,13 @@ function accredAllAsOf(h){
   return Array.from(s).sort();
 }
 function accredLatestAsOf(h){ const a = accredAllAsOf(h); return a.length ? a[a.length-1] : ""; }
-// Every As Of date of an enterprise from ALL its accreditation periods, one per row, each shown with the Valid Until of ITS OWN accreditation.
+// One row per accreditation: its Valid Until with ALL the As Of dates that belong to it, e.g. "Valid until December 25, 2026 (As of January 5, 2026, September 10, 2025, January 2, 2025)".
 function accredEnterpriseAsOfText(d){
   const lines = [];
   sortAccredHistoryDesc(getAccredHistory(d)).forEach(h => {
-    accredAllAsOf(h).slice().reverse().forEach(x => {
-      lines.push(formatDateDisplay(x) + " (Valid until " + (h.validity ? formatDateDisplay(h.validity) : "—") + ")");
-    });
+    const dates = accredAllAsOf(h).slice().reverse().map(formatDateDisplay);
+    if(!dates.length) return;
+    lines.push((h.validity ? "Valid until " + formatDateDisplay(h.validity) : "No Valid Until date") + " (As of " + dates.join(", ") + ")");
   });
   return lines.join("\n");
 }
