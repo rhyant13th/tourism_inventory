@@ -668,21 +668,24 @@ function accredLevelsForClassification(classification){
 
 // "DOT List As Of" input of one accreditation period + an "Add As Of" button for more than one As Of date.
 function AsOfDatesField({h, idx, update}){
-  const more = Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore : [];
-  const setMore = (arr) => update(idx, "dotAsOfMore", arr);
+  // all As Of dates of this period in one list, shown latest to oldest (an empty new one stays on top)
+  const vals = [h.dotAsOf||""].concat(Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore.map(x => x||"") : []);
+  const order = vals.map((v,i)=>({v,i})).sort((a,b)=> (b.v || "\uffff").localeCompare(a.v || "\uffff"));
+  const commit = (arr) => { update(idx, "dotAsOf", arr[0] || ""); update(idx, "dotAsOfMore", arr.slice(1)); };
   return (
     <div style={{flex:"1 1 170px"}}>
       <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>DOT List As Of</div>
-      <input type="date" value={h.dotAsOf||""} onChange={(e)=>update(idx,"dotAsOf",e.target.value)} />
-      {more.map((v,i)=>(
-        <div key={i} style={{display:"flex", gap:4, alignItems:"center", marginTop:6}}>
-          <input type="date" value={v||""} onChange={(e)=>{ const a = more.slice(); a[i] = e.target.value; setMore(a); }} />
-          <button type="button" className="btn-ghost" title="Remove this As Of date" onClick={()=>{ const a = more.slice(); a.splice(i,1); setMore(a); }}>
-            <Icon d={ICONS.trash} size={13} color="#A8442D" />
-          </button>
+      {order.map(({v,i}, n)=>(
+        <div key={i} style={{display:"flex", gap:4, alignItems:"center", marginTop: n ? 6 : 0}}>
+          <input type="date" value={v} onChange={(e)=>{ const a = vals.slice(); a[i] = e.target.value; commit(a); }} />
+          {vals.length > 1 && (
+            <button type="button" className="btn-ghost" title="Remove this As Of date" onClick={()=>{ const a = vals.slice(); a.splice(i,1); commit(a); }}>
+              <Icon d={ICONS.trash} size={13} color="#A8442D" />
+            </button>
+          )}
         </div>
       ))}
-      <button type="button" className="btn btn-outline-teal btn-sm" style={{marginTop:6}} onClick={()=>setMore([...more, ""])}>
+      <button type="button" className="btn btn-outline-teal btn-sm" style={{marginTop:6}} onClick={()=>commit(vals.concat([""]))}>
         <Icon d={ICONS.plus} size={12} color="#1C6B6E" /> Add As Of
       </button>
     </div>
@@ -1031,7 +1034,8 @@ function sortAccredHistoryDesc(list){
 }
 
 function sortedAccredHistoryForForm(list){
-  return (list||[]).map((h,idx)=>({h,idx})).sort((a,b)=> accredEntrySortKey(b.h).localeCompare(accredEntrySortKey(a.h)));
+  const key = (h) => { const k = accredEntrySortKey(h); return k === "|" ? "\uffff" : k; };   // a new empty row stays on top
+  return (list||[]).map((h,idx)=>({h,idx})).sort((a,b)=> key(b.h).localeCompare(key(a.h)));
 }
 
 function accredEntryLabel(h){
@@ -2439,7 +2443,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           <div style={{fontSize:11, color:"var(--subtext)", marginTop:-2, marginBottom:8}}>
             Leave blank if the enterprise is not accredited. Add one period for every accreditation. Enter at least one date. DOT List As Of = date of the DOT file where the enterprise first appeared. An accreditation is counted from its Date Accredited (or, if blank, its DOT List As Of date) up to its Valid Until month; with no Valid Until, it is counted only in the year of that date.
           </div>
-          {(f.accredHistory||[]).map((h, idx)=>(
+          {sortedAccredHistoryForForm(f.accredHistory).map(({h, idx})=>(
             <div key={idx} style={{display:"flex", gap:8, alignItems:"flex-start", marginBottom:8, flexWrap:"wrap"}}>
               <div style={{flex:"1 1 130px"}}>
                 <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>Level of Accreditation</div>
