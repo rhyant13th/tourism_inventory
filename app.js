@@ -724,11 +724,15 @@ function accredAllAsOf(h){
   return Array.from(s).sort();
 }
 function accredLatestAsOf(h){ const a = accredAllAsOf(h); return a.length ? a[a.length-1] : ""; }
-// Every As Of date of an enterprise from ALL its accreditation periods (not only the one in force), latest to oldest.
+// Every As Of date of an enterprise from ALL its accreditation periods, one per row, each shown with the Valid Until of ITS OWN accreditation.
 function accredEnterpriseAsOfText(d){
-  const all = new Set();
-  getAccredHistory(d).forEach(h => accredAllAsOf(h).forEach(x => all.add(x)));
-  return Array.from(all).sort().reverse().map(formatDateDisplay).join("\n");   // one date per row
+  const lines = [];
+  sortAccredHistoryDesc(getAccredHistory(d)).forEach(h => {
+    accredAllAsOf(h).slice().reverse().forEach(x => {
+      lines.push(formatDateDisplay(x) + " (Valid until " + (h.validity ? formatDateDisplay(h.validity) : "—") + ")");
+    });
+  });
+  return lines.join("\n");
 }
 function accredAsOfText(h){ return accredAllAsOf(h).slice().reverse().map(formatDateDisplay).join("\n"); }   // latest to oldest, one date per row
 
