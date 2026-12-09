@@ -668,6 +668,7 @@ function accredLevelsForClassification(classification){
 
 // "DOT List As Of" input of one accreditation period + an "Add As Of" button for more than one As Of date.
 function AsOfDatesField({h, idx, update}){
+  const expiredOn = (x) => !!(x && h.validity && x > h.validity);   // As Of is later than Valid Until
   // dates stay where they are while typing; when you leave this box they are sorted latest to oldest
   const vals = [h.dotAsOf||""].concat(Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore.map(x => x||"") : []);
   const commit = (arr) => { update(idx, "dotAsOf", arr[0] || ""); update(idx, "dotAsOfMore", arr.slice(1)); };
@@ -676,8 +677,9 @@ function AsOfDatesField({h, idx, update}){
     <div style={{flex:"1 1 170px"}} onBlur={(e)=>{ if(e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return; commit(accredSortAsOfValues(vals)); }}>
       <div style={{fontSize:11, fontWeight:700, color:"var(--subtext)", marginBottom:4}}>DOT List As Of</div>
       {vals.map((v,i)=>(
-        <div key={i} style={{display:"flex", gap:4, alignItems:"center", marginTop: i ? 6 : 0}}>
-          <input type="date" value={v} onChange={(e)=>{ const a = vals.slice(); a[i] = e.target.value; commit(a); }} />
+        <div key={i} style={{display:"flex", gap:4, alignItems:"center", flexWrap:"wrap", marginTop: i ? 6 : 0}}>
+          <input type="date" value={v} style={expiredOn(v) ? {borderColor:"#A8442D", background:"#FBEDEA"} : undefined} onChange={(e)=>{ const a = vals.slice(); a[i] = e.target.value; commit(a); }} />
+          {expiredOn(v) && <span style={{fontSize:11, color:"#A8442D", fontWeight:600}}>⚠ Expired on this date (Valid Until {formatDateDisplay(h.validity)}) — not accepted</span>}
           {vals.length > 1 && (
             <button type="button" className="btn-ghost" title="Remove this As Of date" onMouseDown={noFocusSteal} onClick={()=>{ const a = vals.slice(); a.splice(i,1); commit(a); }}>
               <Icon d={ICONS.trash} size={13} color="#A8442D" />
@@ -886,6 +888,9 @@ function validateAccredEntries(list, baselineList){
     if(!h.type) return "Please select the Level of Accreditation for each accreditation period.";
     if(!h.accredDate && !accredAllAsOf(h).length && !h.validity) return "Please enter at least one date for each accreditation period (Date Accredited, DOT List As Of or Valid Until) so it can be counted in the right year.";
     if(h.accredDate && h.validity && h.validity < h.accredDate) return "Valid Until cannot be earlier than the Date Accredited.";
+    // an As Of date cannot be later than the Valid Until date (the accreditation was already expired on that date)
+    const lateAsOf = h.validity ? accredAllAsOf(h).filter(x => x > h.validity) : [];
+    if(lateAsOf.length) return "DOT List As Of (" + lateAsOf.map(formatDateDisplay).join(", ") + ") cannot be later than the Valid Until date (" + formatDateDisplay(h.validity) + "): the accreditation was already expired on that date. Please correct the As Of or the Valid Until date.";
   }
   return "";
 }
