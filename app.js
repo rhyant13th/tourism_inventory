@@ -700,7 +700,7 @@ function normalizeAccredHistory(list){
     const dotAsOf = String((h && h.dotAsOf) || "").trim();
     // extra "As Of" dates added with the "Add As Of" button (the first one stays in dotAsOf)
     const dotAsOfMore = Array.from(new Set((Array.isArray(h && h.dotAsOfMore) ? h.dotAsOfMore : [])
-      .map(x => String(x||"").trim()).filter(x => x && x !== dotAsOf))).sort();
+      .map(x => String(x||"").trim()).filter(x => x && x !== dotAsOf))).sort().reverse();
     if(!type && !number && !accredDate && !validity && !dotAsOf && !dotAsOfMore.length) return;
     const key = type + "|" + number + "|" + accredDate + "|" + validity + "|" + dotAsOf + "|" + dotAsOfMore.join("~");
     if(seen.has(key)) return;
@@ -718,7 +718,7 @@ function accredAllAsOf(h){
   return Array.from(s).sort();
 }
 function accredLatestAsOf(h){ const a = accredAllAsOf(h); return a.length ? a[a.length-1] : ""; }
-function accredAsOfText(h){ return accredAllAsOf(h).map(formatDateDisplay).join(", "); }
+function accredAsOfText(h){ return accredAllAsOf(h).slice().reverse().map(formatDateDisplay).join(", "); }   // latest to oldest
 
 // First day an accreditation is counted from: its Date Accredited, else the date of the
 // DOT list it came with, else (when neither is on file) the start of the current year (if still valid) or of its validity year.
@@ -1022,7 +1022,8 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
 }
 
 function accredEntrySortKey(entry){
-  return (entry && (entry.accredDate || entry.validity)) || "";
+  const k = (entry && (entry.accredDate || accredLatestAsOf(entry) || entry.validity)) || "";
+  return k + "|" + ((entry && entry.validity) || "");   // latest first; same start -> later Valid Until first
 }
 
 function sortAccredHistoryDesc(list){
@@ -2503,7 +2504,7 @@ function buildEstablishmentFormHTML(item){
   const hallRows = halls.map((h,i) => '<tr><td>' + esc(h.name || ("Function Hall " + (i+1))) + '</td><td>' + esc(h.capacity) + '</td></tr>').join("");
 
   // Accreditation: always at least 3 lines
-  const hist = (item ? getAccredHistory(d) : []).slice();
+  const hist = (item ? sortAccredHistoryDesc(getAccredHistory(d)) : []).slice();
   while(hist.length < 3) hist.push({type:"", number:"", accredDate:"", validity:"", dotAsOf:""});
   const histRows = hist.map(h => '<tr><td>' + esc(h.type) + '</td><td>' + esc(h.number) + '</td><td>' + esc(h.accredDate ? formatDateDisplay(h.accredDate) : "") + '</td><td>' + esc(h.validity ? formatDateDisplay(h.validity) : "") + '</td><td>' + esc(accredAsOfText(h)) + '</td></tr>').join("");
 
