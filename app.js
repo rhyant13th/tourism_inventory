@@ -668,7 +668,7 @@ function accredLevelsForClassification(classification){
 
 // "DOT List As Of" input of one accreditation period + an "Add As Of" button for more than one As Of date.
 function AsOfDatesField({h, idx, update}){
-  const expiredOn = (x) => !!(x && h.validity && x > h.validity);   // As Of is later than Valid Until
+  const expiredOn = (x) => !!(x && h.validity && x >= "1900-01-01" && h.validity >= "1900-01-01" && x > h.validity);   // As Of is later than Valid Until
   // dates stay where they are while typing; when you leave this box they are sorted latest to oldest
   const vals = [h.dotAsOf||""].concat(Array.isArray(h.dotAsOfMore) ? h.dotAsOfMore.map(x => x||"") : []);
   const commit = (arr) => { update(idx, "dotAsOf", arr[0] || ""); update(idx, "dotAsOfMore", arr.slice(1)); };
@@ -981,6 +981,8 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
   const sel = Array.isArray(statusFilter) ? statusFilter : (statusFilter ? [statusFilter] : []);
   const wantNone = sel.includes("Not Accredited");
   const periodSel = sel.filter(x => x !== "Not Accredited");
+  const allYears = String(year) === "ALL";                       // "All Years": every enterprise that has an accreditation
+  const statusYear = allYears ? String(new Date().getFullYear()) : year;
   const rows = [];
   if(!(wantNone && periodSel.length===0)){
     list.forEach(d=>{
@@ -988,8 +990,8 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
       hist.forEach(h=>{
         // Choosing a DOT list lists everything that came with that file (year / month do not limit it)
         if(dotSel.length){ if(!accredAllAsOf(h).some(x => dotSel.includes(x))) return; }
-        else if(!accredPeriodInScope(h, year, month)) return;
-        const status = accredPeriodStatus(h, year);
+        else if(!allYears && !accredPeriodInScope(h, year, month)) return;
+        const status = accredPeriodStatus(h, statusYear);
         if(periodSel.length && !periodSel.includes(status)) return;
         rows.push({
           d, h, status, renewed: false,
@@ -1020,7 +1022,7 @@ function accredRecordRows(list, year, month, statusFilter, dotFilter){
     // Same rule as Analytics: Not Accredited = no accreditation covering the selected year (or month),
     // which includes enterprises that were accredited only in earlier years.
     const mths = Array.isArray(month) ? month : (month ? [month] : []);
-    const covered = d => getAccredHistory(d).some(h => mths.length ? mths.some(m => accredEntryCoversMonth(h, year, m)) : accredEntryCoverageYears(h).includes(String(year)));
+    const covered = d => allYears ? getAccredHistory(d).length > 0 : getAccredHistory(d).some(h => mths.length ? mths.some(m => accredEntryCoversMonth(h, year, m)) : accredEntryCoverageYears(h).includes(String(year)));
     list.filter(d=>!covered(d)).forEach(d=>{
       rows.push({ d, h:null, status:"Not Accredited", renewed:false, accredIn:false, expiryIn:false });
     });
@@ -5374,6 +5376,11 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
   const addHistoryEntry = () => {
     setF(prev => ({...prev, accredHistory: [{type:"", number:"", accredDate:"", validity:"", dotAsOf:""}, ...(prev.accredHistory||[])]}));
   };
+  // Accredited years / status are shown from the SAVED history, so typing a year does not flash every year in between.
+  const savedHistory = (initialSnapshotRef.current && initialSnapshotRef.current.accredHistory) || [];
+  const savedView = {...f, accredHistory: savedHistory};
+  const savedKeys = new Set(normalizeAccredHistory(savedHistory).map(accredEntryKey));
+  const historyChanged = normalizeAccredHistory(f.accredHistory).map(accredEntryKey).join("#") !== normalizeAccredHistory(savedHistory).map(accredEntryKey).join("#");
   const sortHistoryAfterTyping = (e) => {
     if(e && e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;   // still inside the accreditation area
     setF(prev => ({...prev, accredHistory: accredSortAfterTyping(prev.accredHistory)}));
@@ -5441,19 +5448,19 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
     <div className="form-grid">
       <Field label="Status of Accreditation">
         <div style={{display:"flex", alignItems:"center", gap:8, height:36}}>
-          <span className={"pill " + (getAccredState(f)==="Accredited" ? "pill-teal" : getAccredState(f)==="Expired" ? "pill-danger" : "pill-grey")}>
-            {getAccredState(f)}
+          <span className={"pill " + (getAccredState(savedView)==="Accredited" ? "pill-teal" : getAccredState(savedView)==="Expired" ? "pill-danger" : "pill-grey")}>
+            {getAccredState(savedView)}
           </span>
-          <span style={{fontSize:11, color:"var(--subtext)"}}>Based on the Accreditation History below</span>
+          <span style={{fontSize:11, color:"var(--subtext)"}}>{historyChanged ? "Updates after you save" : "Based on the Accreditation History below"}</span>
         </div>
       </Field>
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Accredited Years">
           <div style={{display:"flex", flexWrap:"wrap", gap:6}}>
-            {establishmentAccreditedYears(f).length===0 ? (
-              <span style={{fontSize:12, color:"var(--subtext)"}}>No accreditation records yet — add an accreditation period below.</span>
+            {establishmentAccreditedYears(savedView).length===0 ? (
+              <span style={{fontSize:12, color:"var(--subtext)"}}>{historyChanged ? "The accredited years will be updated after you save." : "No accreditation records yet — add an accreditation period below."}</span>
             ) : (
-              establishmentAccreditedYears(f).map(y=>(
+              establishmentAccreditedYears(savedView).map(y=>(
                 <span key={y} className="pill pill-teal">{y}</span>
               ))
             )}
@@ -5492,7 +5499,7 @@ function AccreditationForm({initial, onCancel, onSave, onDirtyChange}){
               </div>
               <AsOfDatesField h={h} idx={idx} update={updateHistoryEntry} />
               <div style={{flex:"1 1 110px", fontSize:12, color:"var(--subtext)"}}>
-                {accredEntryCoverageYears(h).length>0 ? ("Covers: " + accredEntryCoverageYears(h).join(", ")) : ""}
+                {savedKeys.has(accredEntryKey(h)) ? (accredEntryCoverageYears(h).length>0 ? ("Covers: " + accredEntryCoverageYears(h).join(", ")) : "") : "Years update after saving"}
               </div>
               <button type="button" className="btn-ghost" style={{marginTop:18}} onMouseDown={(e)=>e.preventDefault()} onClick={()=>removeHistoryEntry(idx)} title="Remove this period">
                 <Icon d={ICONS.trash} color="#A8442D" />
@@ -5615,6 +5622,7 @@ function AccreditationSection({data, setData, isAdmin}){
   const [showLeaveWarning, setShowLeaveWarning] = useState(false);
   const [printing, setPrinting] = useState(false);   // false | "records" | "monthly"
 
+  const dashYear = statYear === "ALL" ? String(new Date().getFullYear()) : statYear;   // the dashboard needs one real year
   const yearOptions = useMemo(()=>{
     const ys = new Set([String(new Date().getFullYear())]);
     data.forEach(d=>{
@@ -5633,8 +5641,8 @@ function AccreditationSection({data, setData, isAdmin}){
 
   // ---------- Dashboard numbers ----------
   const scoped = useMemo(()=> statMunicipality ? data.filter(d=>d.municipality===statMunicipality) : data, [data, statMunicipality]);
-  const yearStats = useMemo(()=>accredYearStats(scoped, statYear), [scoped, statYear]);
-  const monthly = useMemo(()=>accredMonthlyStats(scoped, statYear), [scoped, statYear]);
+  const yearStats = useMemo(()=>accredYearStats(scoped, dashYear), [scoped, dashYear]);
+  const monthly = useMemo(()=>accredMonthlyStats(scoped, dashYear), [scoped, dashYear]);
   const expiringSoon = useMemo(()=>accredExpiringSoon(scoped, 60), [scoped]);
   const accreditedByType = useMemo(()=>{
     const m = {};
@@ -5670,16 +5678,16 @@ function AccreditationSection({data, setData, isAdmin}){
   const dotSummary = useMemo(()=>{
     const m = {};
     scoped.forEach(d=>getAccredHistory(d).forEach(h=>{
-      accredAllAsOf(h).forEach(x => { if(isoInPeriod(x, statYear, "")){ (m[x] = m[x] || new Set()).add(d.id); } });
+      accredAllAsOf(h).forEach(x => { if(isoInPeriod(x, dashYear, "")){ (m[x] = m[x] || new Set()).add(d.id); } });
     }));
     return Object.entries(m).map(([date,set])=>({date, count:set.size})).sort((a,b)=>a.date.localeCompare(b.date));
-  }, [scoped, statYear]);
+  }, [scoped, dashYear]);
   const statusSel = Array.isArray(filters.status) ? filters.status : [];
   const dotSel = Array.isArray(filters.dot) ? filters.dot : (filters.dot ? [filters.dot] : []);
   const onlyNotAccred = statusSel.length===1 && statusSel[0]==="Not Accredited";
 
   const printFilters = {
-    year: statYear, month: monthSel.join(", "), name: filters.name, municipality: filterSel(filters.municipality).join(", "),
+    year: statYear === "ALL" ? "All Years" : statYear, month: monthSel.join(", "), name: filters.name, municipality: filterSel(filters.municipality).join(", "),
     classification: filterSel(filters.classification).join(", "), type: filterSel(filters.type).join(", "), estatus: filterSel(filters.estatus).join(", "), status: statusSel.join(", "),
     dot: dotSel.map(formatDateDisplay).join(", "),
   };
@@ -5715,7 +5723,7 @@ function AccreditationSection({data, setData, isAdmin}){
     return n;
   });
   const yearSelect = (
-    <SearchableSelect value={statYear} onChange={setStatYear} options={yearOptions.map(y=>({value:y, label:String(y)}))} />
+    <SearchableSelect value={statYear} onChange={setStatYear} options={[{value:"ALL", label:"All Years"}, ...yearOptions.map(y=>({value:y, label:String(y)}))]} />
   );
   const requiredMark = <span style={{color:"var(--danger)"}}> *</span>;
   const currentMonthName = CALENDAR_MONTHS[new Date().getMonth()];
@@ -5760,15 +5768,15 @@ function AccreditationSection({data, setData, isAdmin}){
         </div>
 
         <div className="stat-cards">
-          <StatCard label={"Accredited in " + statYear} value={yearStats.accredited.size} />
-          <StatCard label={"Valid Through Dec 31, " + statYear} value={yearStats.valid.size} />
-          <StatCard label={"To Expire in " + statYear} value={yearStats.toExpire.size} />
-          <StatCard label={"Expired in " + statYear} value={yearStats.expired.size} />
+          <StatCard label={"Accredited in " + dashYear} value={yearStats.accredited.size} />
+          <StatCard label={"Valid Through Dec 31, " + dashYear} value={yearStats.valid.size} />
+          <StatCard label={"To Expire in " + dashYear} value={yearStats.toExpire.size} />
+          <StatCard label={"Expired in " + dashYear} value={yearStats.expired.size} />
         </div>
 
         <div className="charts-grid">
           <div className="panel span-2">
-            <div className="panel-title">Monthly Monitoring — {statYear}</div>
+            <div className="panel-title">Monthly Monitoring — {dashYear}</div>
             <div style={{fontSize:12, color:"var(--subtext)", marginBottom:10}}>
               An enterprise is Accredited in every month from its Date Accredited (or DOT list date) up to its Valid Until month (e.g. DOT list Sep 2021, valid until Jul 2022 = accredited in 2021 and 2022). With no Valid Until, it counts only in the year of its DOT list / Date Accredited. To Expire and Expired count the month of the Valid Until date (To Expire = still valid today, Expired = already lapsed).
             </div>
@@ -5777,7 +5785,7 @@ function AccreditationSection({data, setData, isAdmin}){
                 <thead><tr><th>Month</th><th>Accredited</th><th>To Expire</th><th>Expired</th><th></th></tr></thead>
                 <tbody>
                   {monthly.map((m,i)=>{
-                    const isNow = String(new Date().getFullYear())===String(statYear) && m.month===currentMonthName;
+                    const isNow = String(new Date().getFullYear())===String(dashYear) && m.month===currentMonthName;
                     return (
                       <tr key={m.month} className={i%2?"odd":""} style={isNow ? {fontWeight:700} : undefined}>
                         <td>{m.month}{isNow ? " (this month)" : ""}</td>
@@ -5787,6 +5795,7 @@ function AccreditationSection({data, setData, isAdmin}){
                         <td>
                           {(m.accredited+m.toExpire+m.expired)>0 && (
                             <button className="btn btn-outline-teal btn-sm" onClick={()=>{
+                              setStatYear(dashYear);
                               setFilters({month: [m.month], ...(statMunicipality ? {municipality: [statMunicipality]} : {})});
                               setView("records");
                             }}>View records</button>
@@ -5834,9 +5843,9 @@ function AccreditationSection({data, setData, isAdmin}){
           </div>
 
           <div className="panel span-2">
-            <div className="panel-title">DOT Lists Received in {statYear}</div>
+            <div className="panel-title">DOT Lists Received in {dashYear}</div>
             {dotSummary.length===0 ? (
-              <div style={{fontSize:13, color:"var(--subtext)"}}>No DOT list dates encoded for {statYear}. Fill in "DOT List As Of" in an enterprise's accreditation to track each DOT file.</div>
+              <div style={{fontSize:13, color:"var(--subtext)"}}>No DOT list dates encoded for {dashYear}. Fill in "DOT List As Of" in an enterprise's accreditation to track each DOT file.</div>
             ) : (
               <div className="table-wrap">
                 <table style={{minWidth:"auto"}}>
@@ -5856,9 +5865,9 @@ function AccreditationSection({data, setData, isAdmin}){
           </div>
 
           <div className="panel">
-            <div className="panel-title">Accredited for {statYear} by Type</div>
+            <div className="panel-title">Accredited for {dashYear} by Type</div>
             {accreditedByType.length===0
-              ? <div style={{fontSize:13, color:"var(--subtext)"}}>No accredited enterprises for {statYear}.</div>
+              ? <div style={{fontSize:13, color:"var(--subtext)"}}>No accredited enterprises for {dashYear}.</div>
               : <BarList data={accreditedByType} color="#C08A2E" />}
           </div>
           <div className="panel">
@@ -5921,8 +5930,9 @@ function AccreditationSection({data, setData, isAdmin}){
         </div>
         <div style={{fontSize:12, color:"var(--subtext)", margin:"8px 0"}}>
           {onlyNotAccred
-            ? "Showing " + records.length + " enterprise" + (records.length===1?"":"s") + " not accredited in " + (monthSel.length ? monthSel.join(", ") + " " : "") + statYear + " (no accreditation covering that period, including those accredited only in earlier years)."
+            ? "Showing " + records.length + " enterprise" + (records.length===1?"":"s") + " not accredited in " + (statYear==="ALL" ? "any year " : (monthSel.length ? monthSel.join(", ") + " " : "") + statYear + " ") + "(no accreditation covering that period, including those accredited only in earlier years)."
             : dotSel.length ? "Showing " + records.length + " accreditation record" + (records.length===1?"":"s") + " that came with the DOT list as of " + dotSel.map(formatDateDisplay).join("; ") + ". One row per enterprise per year (the accreditation in force, i.e. latest Valid Until)."
+            : statYear==="ALL" ? "Showing " + records.length + " enterprise" + (records.length===1?"":"s") + " with an accreditation in any year. One row per enterprise (the accreditation in force, i.e. latest Valid Until); every accredited year is listed under the enterprise. Month is not used when All Years is chosen."
             : "Showing " + records.length + " accreditation record" + (records.length===1?"":"s") + " for " + (monthSel.length ? monthSel.join(", ") + " " : "") + statYear + ". One row per enterprise per year (the accreditation in force, i.e. latest Valid Until). Year is required; Month is optional."}
         </div>
         <div className="table-wrap">
@@ -5931,7 +5941,8 @@ function AccreditationSection({data, setData, isAdmin}){
             <tbody>
               {records.map((r,i)=>(
                 <tr key={r.d.id + "-" + (r.h ? accredEntryKey(r.h) : "none") + "-" + i} className={i%2?"odd":""}>
-                  <td><div style={{fontWeight:600}}>{r.d.name}</div><div className="cell-sub">{r.d.address}</div></td>
+                  <td><div style={{fontWeight:600}}>{r.d.name}</div><div className="cell-sub">{r.d.address}</div>
+                    {statYear==="ALL" && <div className="cell-sub" style={{marginTop:4}}>Accredited years: {establishmentAccreditedYears(r.d).slice().reverse().join(", ") || "—"}</div>}</td>
                   <td>{r.d.municipality}</td>
                   <td>{r.d.type}</td>
                   <td>
@@ -5988,7 +5999,7 @@ function AccreditationSection({data, setData, isAdmin}){
       </Modal>
     )}
     {printing==="records" && <RecordsPrintReport {...buildAccreditationPrint(records, printFilters)} onDone={()=>setPrinting(false)} />}
-    {printing==="monthly" && <RecordsPrintReport {...buildAccreditationMonthlyPrint(statYear, statMunicipality, monthly, yearStats)} onDone={()=>setPrinting(false)} />}
+    {printing==="monthly" && <RecordsPrintReport {...buildAccreditationMonthlyPrint(dashYear, statMunicipality, monthly, yearStats)} onDone={()=>setPrinting(false)} />}
     {showLeaveWarning && (
       <WarningDialog
         text="You have unsaved changes. Are you sure you want to leave without saving?"
