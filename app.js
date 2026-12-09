@@ -724,7 +724,13 @@ function accredAllAsOf(h){
   return Array.from(s).sort();
 }
 function accredLatestAsOf(h){ const a = accredAllAsOf(h); return a.length ? a[a.length-1] : ""; }
-function accredAsOfText(h){ return accredAllAsOf(h).slice().reverse().map(formatDateDisplay).join(", "); }   // latest to oldest
+// Every As Of date of an enterprise from ALL its accreditation periods (not only the one in force), latest to oldest.
+function accredEnterpriseAsOfText(d){
+  const all = new Set();
+  getAccredHistory(d).forEach(h => accredAllAsOf(h).forEach(x => all.add(x)));
+  return Array.from(all).sort().reverse().map(formatDateDisplay).join("\n");   // one date per row
+}
+function accredAsOfText(h){ return accredAllAsOf(h).slice().reverse().map(formatDateDisplay).join("\n"); }   // latest to oldest, one date per row
 
 // First day an accreditation is counted from: its Date Accredited, else the date of the
 // DOT list it came with, else (when neither is on file) the start of the current year (if still valid) or of its validity year.
@@ -2054,7 +2060,7 @@ function buildAccreditationPrint(rows, filters){
       printCell(r.h && r.h.type), printCell(r.h && r.h.number),
       (r.h && r.h.accredDate) ? formatDateDisplay(r.h.accredDate) : "—",
       (r.h && r.h.validity) ? formatDateDisplay(r.h.validity) : "—",
-      (r.h && accredAllAsOf(r.h).length) ? accredAsOfText(r.h) : "—",
+      accredEnterpriseAsOfText(r.d) || "—",
       r.status,
     ]),
     colWidths: [4,16,8,9,10,8,11,8,8,8,10],
@@ -2544,7 +2550,7 @@ function buildEstablishmentFormHTML(item){
   // Accreditation: always at least 3 lines
   const hist = (item ? sortAccredHistoryDesc(getAccredHistory(d)) : []).slice();
   while(hist.length < 3) hist.push({type:"", number:"", accredDate:"", validity:"", dotAsOf:""});
-  const histRows = hist.map(h => '<tr><td>' + esc(h.type) + '</td><td>' + esc(h.number) + '</td><td>' + esc(h.accredDate ? formatDateDisplay(h.accredDate) : "") + '</td><td>' + esc(h.validity ? formatDateDisplay(h.validity) : "") + '</td><td>' + esc(accredAsOfText(h)) + '</td></tr>').join("");
+  const histRows = hist.map(h => '<tr><td>' + esc(h.type) + '</td><td>' + esc(h.number) + '</td><td>' + esc(h.accredDate ? formatDateDisplay(h.accredDate) : "") + '</td><td>' + esc(h.validity ? formatDateDisplay(h.validity) : "") + '</td><td>' + esc(accredAsOfText(h)).replace(/\n/g, "<br>") + '</td></tr>').join("");
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Enterprise Inspection Form${d.name ? " - " + esc(d.name) : ""}</title>
 <style>
@@ -5307,7 +5313,7 @@ function AccredHistoryTable({list}){
                 <td>{h.number||"—"}</td>
                 <td>{h.accredDate?formatDateDisplay(h.accredDate):"—"}</td>
                 <td>{h.validity?formatDateDisplay(h.validity):"—"}</td>
-                <td>{accredAllAsOf(h).length ? accredAsOfText(h) : "—"}</td>
+                <td style={{whiteSpace:"pre-line"}}>{accredAllAsOf(h).length ? accredAsOfText(h) : "—"}</td>
                 <td><Pill tone={accredStatusTone(st)}>{st}</Pill></td>
               </tr>
             );
@@ -5951,7 +5957,7 @@ function AccreditationSection({data, setData, isAdmin}){
                   </td>
                   <td>{r.h && r.h.accredDate ? formatDateDisplay(r.h.accredDate) : "—"}</td>
                   <td>{r.h && r.h.validity ? formatDateDisplay(r.h.validity) : "—"}</td>
-                  <td>{r.h && accredAllAsOf(r.h).length ? accredAsOfText(r.h) : "—"}</td>
+                  <td style={{whiteSpace:"pre-line"}}>{accredEnterpriseAsOfText(r.d) || "—"}</td>
                   <td>
                     <Pill tone={accredStatusTone(r.status)}>{r.status}</Pill>
                     {r.expiryIn && <div className="cell-sub">{r.status==="Expired" ? "Expired " : "Expires "}{monthSel.length ? "in the selected month" + (monthSel.length===1 ? "" : "s") : "in " + statYear}</div>}
@@ -6174,7 +6180,7 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
         <colgroup>{idx.map(i=><col key={i} style={{width:((colWidths[i] || 1)/totalW*100).toFixed(3)+"%"}} />)}</colgroup>
         <thead><tr>{idx.map(i=><th key={i}>{headers[i]}</th>)}</tr></thead>
         <tbody>
-          {rows.map((r,k)=>(<tr key={k}>{idx.map(i=><td key={i}>{r[i]}</td>)}</tr>))}
+          {rows.map((r,k)=>(<tr key={k}>{idx.map(i=><td key={i} style={{whiteSpace:"pre-line"}}>{r[i]}</td>)}</tr>))}
         </tbody>
       </table>
     <div className="report-generated-note">
