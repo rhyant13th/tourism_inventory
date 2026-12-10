@@ -2186,14 +2186,26 @@ const emptyEstablishment = {
 //    These fields are hidden in the form and saved as N/A.
 const FARM_TOURISM_CAMP = "Farm Tourism Camp";
 const RESTAURANT_TYPE = "Restaurant";
+//  - Primary Enterprises: only the accommodation types below have rooms, bed capacities and Function / Conference Halls;
+//    every other primary type (travel agencies, transport, MICE, tour guides, etc.) has none of them.
+const ACCOMMODATION_TYPES = ["Hotel","Resort","Apartment Hotel","Mabuhay Accommodation","Homestay"];
+function hidesRoomsBeds(obj){
+  if(!obj) return false;
+  if(obj.classification === "Secondary Enterprises") return obj.type !== FARM_TOURISM_CAMP;
+  if(obj.classification === "Primary Enterprises") return !!obj.type && !ACCOMMODATION_TYPES.includes(obj.type);
+  return false;
+}
 function enterpriseNAKeys(obj){
   if(!obj) return [];
   if(obj.type === "Tour Guides") return ["proprietor","rooms","bedCapacityNormal","bedCapacityAdjusted","maleEmployees","femaleEmployees"];
-  if(obj.classification === "Secondary Enterprises" && obj.type !== FARM_TOURISM_CAMP) return ["rooms","bedCapacityNormal","bedCapacityAdjusted"];
+  if(hidesRoomsBeds(obj)) return ["rooms","bedCapacityNormal","bedCapacityAdjusted"];
   return [];
 }
 function enterpriseHallsNA(obj){
-  return !!obj && obj.classification === "Secondary Enterprises" && obj.type !== FARM_TOURISM_CAMP && obj.type !== RESTAURANT_TYPE;
+  if(!obj) return false;
+  if(obj.classification === "Secondary Enterprises") return obj.type !== FARM_TOURISM_CAMP && obj.type !== RESTAURANT_TYPE;
+  if(obj.classification === "Primary Enterprises") return !!obj.type && !ACCOMMODATION_TYPES.includes(obj.type);
+  return false;
 }
 function applyTourGuideAutoFields(obj){
   if(!obj) return obj;
@@ -2294,7 +2306,9 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
   const naKeys = enterpriseNAKeys(f);
   const isNA = (k) => naKeys.includes(k);
   const hallsNA = enterpriseHallsNA(f);
-  const hideRoomsBeds = f.classification === "Secondary Enterprises" && f.type !== FARM_TOURISM_CAMP;   // Secondary: rooms / beds only for Farm Tourism Camp
+  const hideRoomsBeds = hidesRoomsBeds(f);   // Secondary: rooms / beds only for Farm Tourism Camp; Primary: only accommodation types
+  const [showAmenities, setShowAmenities] = useState(false);
+  const [showFacilities, setShowFacilities] = useState(false);
 
   const finalizeSave = (cleanedForm) => {
     cleanedForm = {...cleanedForm, petFriendly: cleanedForm.petFriendly || "Not Verified", petFriendlyChecked: true, dateUpdated: dateToISO(new Date())};   // Date Updated is set automatically on every save
@@ -2464,6 +2478,10 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       )}
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Amenities">
+          <button type="button" className="btn btn-outline-teal btn-sm" style={{marginBottom:10}} onClick={()=>setShowAmenities(v=>!v)}>
+            {showAmenities ? "Hide Amenities" : "Show Amenities"}{(f.amenities||[]).length ? " (" + (f.amenities||[]).length + " selected)" : ""}
+          </button>
+          {showAmenities && (<React.Fragment>
           <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(230px, 1fr))", gap:6, marginBottom:10}}>
             {AMENITY_OPTIONS.map(a=>(
               <label key={a} style={{display:"flex", gap:8, alignItems:"center", fontSize:13, cursor:"pointer"}}>
@@ -2472,10 +2490,15 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
             ))}
           </div>
           <input type="text" value={f.amenitiesOthers||""} onChange={set("amenitiesOthers")} placeholder="Other amenities (type here, separate with commas)" />
+          </React.Fragment>)}
         </Field>
       </div>
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Facilities">
+          <button type="button" className="btn btn-outline-teal btn-sm" style={{marginBottom:10}} onClick={()=>setShowFacilities(v=>!v)}>
+            {showFacilities ? "Hide Facilities" : "Show Facilities"}{(f.facilities||[]).length ? " (" + (f.facilities||[]).length + " selected)" : ""}
+          </button>
+          {showFacilities && (<React.Fragment>
           <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(230px, 1fr))", gap:6, marginBottom:10}}>
             {FACILITY_OPTIONS.map(a=>(
               <label key={a} style={{display:"flex", gap:8, alignItems:"center", fontSize:13, cursor:"pointer"}}>
@@ -2484,6 +2507,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
             ))}
           </div>
           <input type="text" value={f.facilitiesOthers||""} onChange={set("facilitiesOthers")} placeholder="Other facilities (type here, separate with commas)" />
+          </React.Fragment>)}
         </Field>
       </div>
       <div style={{gridColumn:"1 / -1"}}>
@@ -2665,16 +2689,16 @@ function EstablishmentViewInfo({item, onEdit, onClose, isAdmin}){
       <ViewField label="Address" value={item.address} />
       <ViewField label="Contact Number" value={item.contact} />
       <ViewField label="Email Address" value={item.email} />
-      <ViewField label="Number of Rooms" value={item.rooms} />
-      <ViewField label="Bed Capacity (Normal)" value={item.bedCapacityNormal} />
-      <ViewField label="Bed Capacity (Adjusted)" value={item.bedCapacityAdjusted} />
+      {!hidesRoomsBeds(item) && <ViewField label="Number of Rooms" value={item.rooms} />}
+      {!hidesRoomsBeds(item) && <ViewField label="Bed Capacity (Normal)" value={item.bedCapacityNormal} />}
+      {!hidesRoomsBeds(item) && <ViewField label="Bed Capacity (Adjusted)" value={item.bedCapacityAdjusted} />}
       <ViewField label="Pet Friendly?" value={item.petFriendly||"Not Verified"} />
       <ViewField label="Amenities" value={(Array.isArray(item.amenities) && item.amenities.length) ? item.amenities.join(", ") : "—"} />
       <ViewField label="Other Amenities" value={item.amenitiesOthers || "—"} />
       <ViewField label="Facilities" value={(Array.isArray(item.facilities) && item.facilities.length) ? item.facilities.join(", ") : "—"} />
       <ViewField label="Other Facilities" value={item.facilitiesOthers || "—"} />
       <ViewField label="Date Updated" value={item.dateUpdated ? formatDateDisplay(item.dateUpdated) : "—"} />
-      <ViewField label="Function Hall / Conference Hall Capacity" value={hallsToText(getHalls(item)) || "—"} />
+      {!enterpriseHallsNA(item) && <ViewField label="Function Hall / Conference Hall Capacity" value={hallsToText(getHalls(item)) || "—"} />}
       <ViewField label="Male Employees" value={item.maleEmployees} />
       <ViewField label="Female Employees" value={item.femaleEmployees} />
       <ViewField label="Total Employees" value={totalEmployees(item)} />
