@@ -121,6 +121,8 @@ const SECONDARY_TYPES = [
   "Farm Tourism Camp","Restaurant","Target Shooting Range",
   "Tourist Shop (Department Store / Souvenir Shop / Specialty Shop)",
   "Dive Shop","Tourism Recreation Center","Tourism Trainer","Rest Area","Spa",
+  "Adventure and Ecotour Facility","Gallery/Museum","Tourism Entertainment Complex","Tourism Training Center","Zoo",
+  "Ambulatory Clinic","Medical Concierge","Tertiary Hospital","Campsite",
 ];
 
 const CLASSIFICATIONS = ["Primary Enterprises","Secondary Enterprises"];
