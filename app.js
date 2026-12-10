@@ -4661,9 +4661,10 @@ function DirectorySection({data: rawData, setData, isAdmin, categories: savedCat
         </div>
         {(() => {
           const dc = (printCols || DIR_PRINT_COLS.map((c,i)=>i)).map(i=>DIR_PRINT_COLS[i]);
-          const tw = dc.reduce((t,c)=>t+c[1], 0);
+          const aw = dc.map(c => printAutoWidth(c[0], printList.map(d=>c[2](d))));
+          const tw = aw.reduce((t,w)=>t+w, 0);
           return (<table className="dir-print-table">
-            <colgroup>{dc.map(c=><col key={c[0]} style={{width:(c[1]/tw*100).toFixed(3)+"%"}} />)}</colgroup>
+            <colgroup>{dc.map((c,k)=><col key={c[0]} style={{width:(aw[k]/tw*100).toFixed(3)+"%"}} />)}</colgroup>
             <thead><tr>{dc.map(c=><th key={c[0]}>{c[0]}</th>)}</tr></thead>
             <tbody>
               {printList.map(d=>(
@@ -6214,6 +6215,28 @@ function PrintSignatories({ notedBy }){
   );
 }
 
+// AUTO-FIT COLUMN WIDTHS for printed reports: each column gets a share of the page based on the text it actually holds
+// (a short column such as "Year" stays narrow, a column of long text gets more room), never narrower than its longest
+// word / heading word so words are not chopped. Returns a relative weight; the caller turns the weights into percentages.
+function printAutoWidth(header, values){
+  const CAP = 34, WORD_CAP = 22;
+  let longestWord = 0;
+  const lens = [];
+  (values || []).forEach(v => {
+    String(v==null ? "" : v).split("\n").forEach(line => {
+      const t = line.trim();
+      lens.push(t.length);
+      t.split(/\s+/).forEach(w => { if(w.length > longestWord) longestWord = w.length; });
+    });
+  });
+  let headWord = 0;
+  String(header || "").split(/\s+/).forEach(w => { if(w.length > headWord) headWord = w.length; });
+  lens.sort((a,b)=>a-b);
+  const p90 = lens.length ? lens[Math.min(lens.length-1, Math.floor(lens.length*0.9))] : 0;   // ignore a few extra-long outliers
+  const need = Math.max(Math.min(longestWord, WORD_CAP), Math.ceil(headWord*1.15), Math.min(CAP, p90));
+  return need + 2;   // +2 = cell padding
+}
+
 function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths, dense, onDone }){
   const [notedBy, setNotedBy] = useState(null);
   const [pickedCols, setPickedCols] = useState(null);
@@ -6239,7 +6262,9 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
   }, [notedBy]);
   if(!notedBy) return <NotedByDialog columns={headers} onConfirm={(c, sel)=>{ setNotedBy(c); setPickedCols(sel); }} onCancel={onDone} />;
   const idx = pickedCols || headers.map((h,i)=>i);
-  const totalW = idx.reduce((t,i)=>t + (colWidths[i] || 1), 0);
+  const autoW = {};
+  idx.forEach(i => { autoW[i] = printAutoWidth(headers[i], rows.map(r=>r[i])); });
+  const totalW = idx.reduce((t,i)=>t + autoW[i], 0);
   const generatedOn = new Date().toLocaleString("en-PH", {year:"numeric", month:"long", day:"numeric", hour:"numeric", minute:"2-digit"});
   return ReactDOM.createPortal(
     <div className={"dir-print-root" + (dense ? " rec-dense" : "")}>
@@ -6258,7 +6283,7 @@ function RecordsPrintReport({ title, filterText, total, headers, rows, colWidths
         <p className="dir-sub">Filters applied: <b>{filterText}</b> &nbsp;|&nbsp; Total records: <b>{total}</b></p>
       </div>
       <table className="dir-print-table">
-        <colgroup>{idx.map(i=><col key={i} style={{width:((colWidths[i] || 1)/totalW*100).toFixed(3)+"%"}} />)}</colgroup>
+        <colgroup>{idx.map(i=><col key={i} style={{width:(autoW[i]/totalW*100).toFixed(3)+"%"}} />)}</colgroup>
         <thead><tr>{idx.map(i=><th key={i}>{headers[i]}</th>)}</tr></thead>
         <tbody>
           {rows.map((r,k)=>(<tr key={k}>{idx.map(i=><td key={i} style={{whiteSpace:"pre-line"}}>{r[i]}</td>)}</tr>))}
