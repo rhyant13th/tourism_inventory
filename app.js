@@ -256,6 +256,8 @@ const ESTAB_FIELD_LABELS = {
   status: "Status of Enterprise",
   statusOthers: "Status Details (Others)",
   tourlista: "Registered on TourLISTA",
+  registrationType: "Type of Registration",
+  guideType: "Type of Guide",
 };
 
 const ATTRACTION_CATEGORIES = {
@@ -373,7 +375,7 @@ const ESTAB_HEADERS = [
   "Total Employees","Remarks","Year Established / Registered","Status of Accreditation",
   "Accreditation Status (Computed)","Level of Accreditation","Accreditation Number","Accreditation Validity",
   "Accreditation History (Type|Number|AccredDate|Validity; ...)","Accredited Years (Computed)",
-  "Registered on TourLISTA","Status of Enterprise","Status As of Year","Date Updated","Amenities (separated by ;)","Other Amenities","Facilities (separated by ;)","Other Facilities",
+  "Registered on TourLISTA","Status of Enterprise","Status As of Year","Date Updated","Amenities (separated by ;)","Other Amenities","Facilities (separated by ;)","Other Facilities","Type of Registration","Type of Guide",
 ];
 
 const ATTR_HEADERS = [
@@ -1221,6 +1223,7 @@ function buildEstabRows(list){
       isoToDateObj(d.dateUpdated),
       (Array.isArray(d.amenities) ? d.amenities.join("; ") : ""), d.amenitiesOthers||"",
       (Array.isArray(d.facilities) ? d.facilities.join("; ") : ""), d.facilitiesOthers||"",
+      d.registrationType||"", d.guideType||"",
     ];
   });
 }
@@ -1379,6 +1382,8 @@ function parseImportedWorkbook(wb){
       amenitiesOthers: [String(row["Other Amenities"]||"").trim(), ...amParsed.extra].filter(Boolean).join("; "),
       facilities: [...facParsed.chosen, ...amParsed.legacy.filter(x => !facParsed.chosen.includes(x))].filter((x,i,arr)=>arr.indexOf(x)===i),
       facilitiesOthers: [String(row["Other Facilities"]||"").trim(), ...facParsed.extra].filter(Boolean).join("; "),
+      registrationType: (()=>{ const m = matchFromList(row["Type of Registration"], TOUR_GUIDE_REG_TYPES); return TOUR_GUIDE_REG_TYPES.includes(m) ? m : ""; })(),
+      guideType: String(row["Type of Guide"]||"").trim(),
     });
   });
 
@@ -2176,7 +2181,7 @@ const emptyEstablishment = {
   type: "", address: "", contact: "", rooms: "", bedCapacityNormal: "", bedCapacityAdjusted: "", petFriendly: "Not Verified", amenities: [], amenitiesOthers: "", facilities: [], facilitiesOthers: "", functionHalls: [], maleEmployees: "",
   femaleEmployees: "", remarks: "",
   accredHistory: [], status: "Operational", statusOthers: "", statusYear: CURRENT_YEAR_TEXT, year: "",
-  tourlista: "No"
+  tourlista: "No", registrationType: "", guideType: ""
 };
 
 // Fields that are locked and auto-filled with "N/A":
@@ -2188,6 +2193,10 @@ const FARM_TOURISM_CAMP = "Farm Tourism Camp";
 const RESTAURANT_TYPE = "Restaurant";
 //  - Primary Enterprises: only the accommodation types below have rooms, bed capacities and Function / Conference Halls;
 //    every other primary type (travel agencies, transport, MICE, tour guides, etc.) has none of them.
+//  - Tour Guides (Primary): no Pet Friendly, Male / Female Employees, TourLISTA, Amenities or Facilities. They instead have
+//    "Type of Registration" (DOT-registered / No Registration / Locally Registered) and "Type of Guide" (typed in).
+const TOUR_GUIDES_TYPE = "Tour Guides";
+const TOUR_GUIDE_REG_TYPES = ["DOT-registered","No Registration","Locally Registered"];
 const ACCOMMODATION_TYPES = ["Hotel","Resort","Apartment Hotel","Mabuhay Accommodation","Homestay"];
 function hidesRoomsBeds(obj){
   if(!obj) return false;
@@ -2215,6 +2224,10 @@ function applyTourGuideAutoFields(obj){
   const out = {...obj};
   keys.forEach(k => { out[k] = "N/A"; });
   if(hallsNA) out.functionHalls = [];
+  if(obj.type === TOUR_GUIDES_TYPE){
+    out.petFriendly = "Not Verified"; out.tourlista = NOT_APPLICABLE;
+    out.amenities = []; out.amenitiesOthers = ""; out.facilities = []; out.facilitiesOthers = "";
+  }
   return out;
 }
 
@@ -2243,6 +2256,11 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
         next.accredHistory = (prev.accredHistory||[]).map(h => allowed.includes(h.type) ? h : {...h, type:""});
       }
       if(k==="status" && v!=="Others") next.statusOthers = "";
+      if(prev.type === TOUR_GUIDES_TYPE && next.type !== TOUR_GUIDES_TYPE){
+        // leaving Tour Guides: drop the guide-only fields and make TourLISTA / Pet Friendly editable again
+        next.registrationType = ""; next.guideType = "";
+        if(next.tourlista === NOT_APPLICABLE) next.tourlista = "No";
+      }
       {
         // fields that were locked as N/A but are applicable again (e.g. switching to Farm Tourism Camp) — clear the N/A so they can be typed
         const stillNA = enterpriseNAKeys(next);
@@ -2307,6 +2325,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
   const isNA = (k) => naKeys.includes(k);
   const hallsNA = enterpriseHallsNA(f);
   const hideRoomsBeds = hidesRoomsBeds(f);   // Secondary: rooms / beds only for Farm Tourism Camp; Primary: only accommodation types
+  const isTourGuide = f.type === TOUR_GUIDES_TYPE;
   const [showAmenities, setShowAmenities] = useState(false);
   const [showFacilities, setShowFacilities] = useState(false);
 
@@ -2418,6 +2437,17 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           {typeOptions.map(t=><option key={t} value={t}>{t}</option>)}
         </select>
       </Field>
+      {isTourGuide && (
+        <Field label="Type of Registration">
+          <select value={f.registrationType||""} onChange={set("registrationType")}>
+            <option value="">Select type of registration</option>
+            {TOUR_GUIDE_REG_TYPES.map(o=><option key={o} value={o}>{o}</option>)}
+          </select>
+        </Field>
+      )}
+      {isTourGuide && (
+        <Field label="Type of Guide"><input type="text" value={f.guideType||""} onChange={set("guideType")} placeholder="Type of guide (type here)" /></Field>
+      )}
       <Field label="Address"><input type="text" value={f.address} onChange={set("address")} placeholder="Street, Barangay" /></Field>
       <Field label="Contact Number"><input type="text" value={f.contact} onChange={set("contact")} placeholder="09XX-XXX-XXXX" /></Field>
       <Field label="Email Address">
@@ -2426,13 +2456,15 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       {!hideRoomsBeds && <Field label="Number of Rooms"><input type="text" value={f.rooms} onChange={set("rooms")} placeholder="0" disabled={isNA("rooms")} /></Field>}
       {!hideRoomsBeds && <Field label="Bed Capacity (Normal)"><input type="text" value={f.bedCapacityNormal||""} onChange={set("bedCapacityNormal")} placeholder="0" disabled={isNA("bedCapacityNormal")} /></Field>}
       {!hideRoomsBeds && <Field label="Bed Capacity (Adjusted)"><input type="text" value={f.bedCapacityAdjusted||""} onChange={set("bedCapacityAdjusted")} placeholder="0" disabled={isNA("bedCapacityAdjusted")} /></Field>}
+      {!isTourGuide && (
       <Field label="Pet Friendly?">
         <select value={f.petFriendly||"Not Verified"} onChange={set("petFriendly")}>
           {PET_FRIENDLY_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
-      <Field label="Male Employees"><input type="text" value={f.maleEmployees} onChange={set("maleEmployees")} placeholder="0" disabled={isNA("maleEmployees")} /></Field>
-      <Field label="Female Employees"><input type="text" value={f.femaleEmployees} onChange={set("femaleEmployees")} placeholder="0" disabled={isNA("femaleEmployees")} /></Field>
+      )}
+      {!isTourGuide && <Field label="Male Employees"><input type="text" value={f.maleEmployees} onChange={set("maleEmployees")} placeholder="0" disabled={isNA("maleEmployees")} /></Field>}
+      {!isTourGuide && <Field label="Female Employees"><input type="text" value={f.femaleEmployees} onChange={set("femaleEmployees")} placeholder="0" disabled={isNA("femaleEmployees")} /></Field>}
       <Field label="Remarks"><input type="text" value={f.remarks} onChange={set("remarks")} placeholder="Optional remarks" /></Field>
       <Field label="Date Updated">
         <input type="text" value={f.dateUpdated ? formatDateDisplay(f.dateUpdated) : ""} placeholder="Set automatically when you save" disabled readOnly />
@@ -2452,11 +2484,13 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           {asOfYearOptions(f.statusYear).map(y=><option key={y} value={y}>{y}</option>)}
         </select>
       </Field>
+      {!isTourGuide && (
       <Field label="Registered on TourLISTA?">
         <select value={f.tourlista||"No"} onChange={set("tourlista")}>
           {ESTAB_TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
       </Field>
+      )}
       {!hallsNA && (
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Function Hall / Conference Hall Capacity">
@@ -2476,6 +2510,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
         </Field>
       </div>
       )}
+      {!isTourGuide && (<React.Fragment>
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Amenities">
           <button type="button" className="btn btn-outline-teal btn-sm" style={{marginBottom:10}} onClick={()=>setShowAmenities(v=>!v)}>
@@ -2510,6 +2545,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           </React.Fragment>)}
         </Field>
       </div>
+      </React.Fragment>)}
       <div style={{gridColumn:"1 / -1"}}>
         <Field label="Accreditation">
           <div style={{fontSize:11, color:"var(--subtext)", marginTop:-2, marginBottom:8}}>
@@ -2692,21 +2728,25 @@ function EstablishmentViewInfo({item, onEdit, onClose, isAdmin}){
       {!hidesRoomsBeds(item) && <ViewField label="Number of Rooms" value={item.rooms} />}
       {!hidesRoomsBeds(item) && <ViewField label="Bed Capacity (Normal)" value={item.bedCapacityNormal} />}
       {!hidesRoomsBeds(item) && <ViewField label="Bed Capacity (Adjusted)" value={item.bedCapacityAdjusted} />}
-      <ViewField label="Pet Friendly?" value={item.petFriendly||"Not Verified"} />
+      {item.type === TOUR_GUIDES_TYPE && <ViewField label="Type of Registration" value={item.registrationType || "—"} />}
+      {item.type === TOUR_GUIDES_TYPE && <ViewField label="Type of Guide" value={item.guideType || "—"} />}
+      {item.type !== TOUR_GUIDES_TYPE && <ViewField label="Pet Friendly?" value={item.petFriendly||"Not Verified"} />}
+      {item.type !== TOUR_GUIDES_TYPE && <React.Fragment>
       <ViewField label="Amenities" value={(Array.isArray(item.amenities) && item.amenities.length) ? item.amenities.join(", ") : "—"} />
       <ViewField label="Other Amenities" value={item.amenitiesOthers || "—"} />
       <ViewField label="Facilities" value={(Array.isArray(item.facilities) && item.facilities.length) ? item.facilities.join(", ") : "—"} />
       <ViewField label="Other Facilities" value={item.facilitiesOthers || "—"} />
+      </React.Fragment>}
       <ViewField label="Date Updated" value={item.dateUpdated ? formatDateDisplay(item.dateUpdated) : "—"} />
       {!enterpriseHallsNA(item) && <ViewField label="Function Hall / Conference Hall Capacity" value={hallsToText(getHalls(item)) || "—"} />}
-      <ViewField label="Male Employees" value={item.maleEmployees} />
-      <ViewField label="Female Employees" value={item.femaleEmployees} />
-      <ViewField label="Total Employees" value={totalEmployees(item)} />
+      {item.type !== TOUR_GUIDES_TYPE && <ViewField label="Male Employees" value={item.maleEmployees} />}
+      {item.type !== TOUR_GUIDES_TYPE && <ViewField label="Female Employees" value={item.femaleEmployees} />}
+      {item.type !== TOUR_GUIDES_TYPE && <ViewField label="Total Employees" value={totalEmployees(item)} />}
       <ViewField label="Remarks" value={item.remarks} />
       <ViewField label="Year Established / Registered" value={item.year} />
       <ViewField label="Status of Enterprise" value={item.status==="Others" && item.statusOthers ? item.statusOthers : item.status} />
       <ViewField label="Status As of Year" value={item.statusYear} />
-      <ViewField label="Registered on TourLISTA?" value={item.tourlista||"No"} />
+      {item.type !== TOUR_GUIDES_TYPE && <ViewField label="Registered on TourLISTA?" value={item.tourlista||"No"} />}
     </div>
 
     <div style={{marginTop:14}}>
@@ -2744,6 +2784,8 @@ const ESTAB_COLS = [
   {key:"female", label:"Female", render:(d)=>(<td>{d.femaleEmployees}</td>)},
   {key:"totalEmp", label:"Total Employees", render:(d)=>(<td>{totalEmployees(d)}</td>)},
   {key:"type", label:"Type", render:(d)=>(<td>{d.type}</td>)},
+  {key:"regType", label:"Type of Registration", render:(d)=>(<td>{d.registrationType}</td>)},
+  {key:"guideType", label:"Type of Guide", render:(d)=>(<td>{d.guideType}</td>)},
   {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
   {key:"pet", label:"Pet Friendly", render:(d)=>(<td><Pill tone={d.petFriendly==="Yes"?"teal":(d.petFriendly==="No"?"gold":"grey")}>{d.petFriendly==="Yes"?"Yes":(d.petFriendly==="No"?"No":"Not Verified")}</Pill></td>)},
   {key:"status", label:"Status", render:(d)=>(<td><Pill tone={d.status==="Operational"?"teal":d.status==="Not Operational"?"danger":"gold"}>{d.status==="Others" && d.statusOthers ? d.statusOthers : d.status}</Pill>{d.statusYear && <div className="cell-sub">as of {d.statusYear}</div>}</td>)},
@@ -2757,6 +2799,7 @@ const ESTAB_FILTER_FIELDS = [
   {key:"statusYear", label:"Status As of Year"},
   {key:"tourlista", label:"TourLISTA"},
   {key:"petFriendly", label:"Pet Friendly"},
+  {key:"registrationType", label:"Type of Registration"},
   {key:"amenities", label:"Amenities (has all)"},
   {key:"facilities", label:"Facilities (has all)"},
   {key:"year", label:"Year"},
@@ -2793,6 +2836,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
     classification: CLASSIFICATIONS,
     tourlista: ESTAB_TOURLISTA_OPTIONS,
     petFriendly: PET_FRIENDLY_OPTIONS,
+    registrationType: TOUR_GUIDE_REG_TYPES,
     amenities: AMENITY_OPTIONS,
     facilities: FACILITY_OPTIONS,
     status: ESTAB_STATUSES,
@@ -2817,6 +2861,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
     if(!matchSel(filters.statusYear, d.statusYear||"")) return false;
     if(!matchSel(filters.tourlista, d.tourlista||"No")) return false;
     if(!matchSel(filters.petFriendly, d.petFriendly||"Not Verified")) return false;
+    if(!matchSel(filters.registrationType, d.registrationType||"")) return false;
     const wantAm = filterSel(filters.amenities);   // an enterprise must have ALL the ticked amenities
     if(wantAm.length && !wantAm.every(a => (d.amenities||[]).includes(a))) return false;
     const wantFac = filterSel(filters.facilities);   // an enterprise must have ALL the ticked facilities
