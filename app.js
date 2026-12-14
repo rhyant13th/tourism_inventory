@@ -384,6 +384,8 @@ const ATTR_HEADERS = [
   "No.","Municipality","Name of Attraction","Year Established","Status","Physical Condition",
   "Declaration Status","Attraction Category","Attraction Code","Code Description","Other Attraction (Specify)",
   "Remarks/Description","Latitude","Longitude","Registered on TourLISTA","Operational Status","Operational As of Year","Date Updated",
+  "Proprietor / Owner","Address","Contact Number","Email Address","Number of Rooms","Bed Capacity","Bed Capacity Adjusted","Pet Friendly",
+  "Male Employees","Female Employees","Total Employees","Amenities","Facilities",
 ];
 
 const CBTO_HEADERS = [
@@ -1240,6 +1242,13 @@ function buildAttrRows(list){
     getAttrCodes(d).filter(c=>isOtherCode(c.code) && c.other).map(c=>c.other).join("; "),
     d.remarks||"", d.latitude||"", d.longitude||"", d.tourlista||"No", d.operational||"", d.operationalYear||"",
     isoToDateObj(d.dateUpdated),
+    d.owner||"", d.address||"", d.contactNumber||"", d.email||"",
+    d.roomsStatus==="With Rooms" ? (d.rooms||"") : (d.roomsStatus||"Not Verified"),
+    d.roomsStatus==="With Rooms" ? (d.bedCapacity||"") : "",
+    d.roomsStatus==="With Rooms" ? (d.bedCapacityAdjusted||"") : "",
+    d.petFriendly||"Not Verified",
+    d.maleEmployees||"", d.femaleEmployees||"", d.totalEmployees||"",
+    (d.amenities||[]).join("; "), (d.facilities||[]).join("; "),
   ]);
 }
 
@@ -1323,6 +1332,28 @@ function sheetToRowsAny(wb, sheetNames, canonicalHeaders){
     if(wb.Sheets[name]) return sheetToRows(wb, name, canonicalHeaders);
   }
   return [];
+}
+
+// Reads the owner / rooms / employees / amenities columns of an uploaded Attractions row.
+function readAttrExtras(row){
+  const text = h => String(row[h]===undefined || row[h]===null ? "" : row[h]).trim();
+  const list = h => text(h).split(";").map(x=>x.trim()).filter(Boolean);
+  const rooms = text("Number of Rooms");
+  const hasRooms = /^\d+$/.test(rooms) && Number(rooms) > 0;
+  const male = text("Male Employees"), female = text("Female Employees");
+  const pet = text("Pet Friendly").toLowerCase();
+  return {
+    owner: text("Proprietor / Owner"), address: text("Address"),
+    contactNumber: text("Contact Number"), email: text("Email Address"),
+    roomsStatus: hasRooms ? "With Rooms" : (rooms.toLowerCase()==="none" ? "None" : "Not Verified"),
+    rooms: hasRooms ? rooms : "",
+    bedCapacity: hasRooms ? text("Bed Capacity") : "",
+    bedCapacityAdjusted: hasRooms ? text("Bed Capacity Adjusted") : "",
+    petFriendly: pet==="yes" ? "Yes" : (pet==="no" ? "No" : "Not Verified"),
+    maleEmployees: male, femaleEmployees: female,
+    totalEmployees: (male || female) ? String((Number(male)||0) + (Number(female)||0)) : text("Total Employees"),
+    amenities: list("Amenities"), facilities: list("Facilities"),
+  };
 }
 
 function parseImportedWorkbook(wb){
@@ -1421,6 +1452,7 @@ function parseImportedWorkbook(wb){
       operational: matchFromList(row["Operational Status"], ATTR_OPERATIONAL_OPTIONS) || "",
       operationalYear: String(row["Operational As of Year"]||"").trim(),
       dateUpdated: excelValueToISODate(row["Date Updated"]) || "",
+      ...readAttrExtras(row),
     });
   });
 
@@ -2004,7 +2036,7 @@ function buildAttractionsPrint(list, filters){
     total: list.length,
     headers: ATTR_HEADERS,
     rows: buildAttrRows(list).map(r=>r.map(printCell)),
-    colWidths: [4,8,13,5,6,6,8,9,5,11,8,11,4,4,5,6,6],
+    colWidths: [4,8,13,5,6,6,8,9,5,11,8,11,4,4,5,6,6, 8,9,7,9,4,4,4,4,4,4,4,8,8],
     dense: true,
   };
 }
@@ -3054,12 +3086,36 @@ function EstablishmentsSection({data, setData, isAdmin}){
 const emptyAttraction = {
   municipality: "", name: "", yearEstablished: "", selection: "Existing",
   physicalCondition: "", declarationStatus: "", category: "", code: "", codes: [{category:"", code:"", other:""}],
-  remarks: "", latitude: "", longitude: "", tourlista: "No", operational: "", operationalYear: "", dateUpdated: ""
+  remarks: "", latitude: "", longitude: "", tourlista: "No", operational: "", operationalYear: "", dateUpdated: "",
+  owner: "", address: "", contactNumber: "", email: "", roomsStatus: "Not Verified", rooms: "", bedCapacity: "", bedCapacityAdjusted: "",
+  petFriendly: "Not Verified", maleEmployees: "", femaleEmployees: "", totalEmployees: "", amenities: [], facilities: []
 };
 
-function AttractionForm({initial, onCancel, onSave}){
+// Add / remove list (starts empty). Suggests entries already used on other attractions.
+function AttrTagList({label, listId, items, suggestions, onChange}){
+  const [text, setText] = useState("");
+  const add = () => {
+    const v = text.replace(/;/g, ",").trim();
+    if(v && !items.some(x => x.toLowerCase()===v.toLowerCase())) onChange([...items, v]);
+    setText("");
+  };
+  return (<div className="field" style={{gridColumn:"1 / -1"}}>
+    <span className="field-label">{label}</span>
+    {items.length===0 && <div className="cell-sub">No {label.toLowerCase()} added yet.</div>}
+    <div style={{display:"flex", flexWrap:"wrap", gap:6, margin:"6px 0"}}>
+      {items.map(x => <button type="button" key={x} className="btn btn-sm" title={"Remove " + x} onClick={()=>onChange(items.filter(y=>y!==x))}>{x} ×</button>)}
+    </div>
+    <div style={{display:"flex", gap:8}}>
+      <input type="text" list={listId} value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); add(); } }} placeholder={"Type one, then click Add"} />
+      <button type="button" className="btn btn-outline-teal btn-sm" onClick={add}>Add</button>
+    </div>
+    <datalist id={listId}>{suggestions.filter(s=>!items.includes(s)).map(s=><option key={s} value={s} />)}</datalist>
+  </div>);
+}
+
+function AttractionForm({initial, records=[], onCancel, onSave}){
   const [f, setF] = useState(() => {
-    const base = initial || emptyAttraction;
+    const base = {...emptyAttraction, ...(initial||{})};
     const cs = getAttrCodes(base);
     return {...base, codes: cs.length ? cs : [{category:"", code:"", other:""}]};
   });
@@ -3067,6 +3123,19 @@ function AttractionForm({initial, onCancel, onSave}){
     const v = e && e.target ? e.target.value : e;
     setF(prev=>({...prev, [k]: v}));
   };
+  const used = key => Array.from(new Set(records.flatMap(d => d[key]||[]))).sort();
+  const wholeNumber = k => e => { const v = e.target.value.replace(/\D/g, ""); setF(prev=>({...prev, [k]: v})); };
+  // Male / female entered: total is counted automatically. Otherwise the total can be typed.
+  const setStaff = k => e => {
+    const v = e.target.value.replace(/\D/g, "");
+    setF(prev => {
+      const n = {...prev, [k]: v};
+      if(n.maleEmployees || n.femaleEmployees) n.totalEmployees = String((Number(n.maleEmployees)||0) + (Number(n.femaleEmployees)||0));
+      else n.totalEmployees = "";
+      return n;
+    });
+  };
+  const autoTotal = !!(f.maleEmployees || f.femaleEmployees);
   // Attraction codes: one row per code (an attraction can have more than one)
   const updateCode = (idx, patch) => setF(prev => ({...prev, codes: prev.codes.map((c,i)=> i===idx ? {...c, ...patch} : c)}));
   const addCode = () => setF(prev => ({...prev, codes: [...prev.codes, {category:"", code:"", other:""}]}));
@@ -3090,6 +3159,10 @@ function AttractionForm({initial, onCancel, onSave}){
     }
     if(codes.some(c => isOtherCode(c.code) && !String(c.other||"").trim())){
       alert('Please specify what the attraction is for every "Other" code.');
+      return;
+    }
+    if(f.roomsStatus==="With Rooms" && !(Number(f.rooms) > 0)){
+      alert('Please enter the number of rooms, or choose "None" or "Not Verified".');
       return;
     }
     const cleaned = codes.map(c => ({category:c.category, code:c.code, other: isOtherCode(c.code) ? String(c.other).trim() : ""}));
@@ -3175,6 +3248,34 @@ function AttractionForm({initial, onCancel, onSave}){
           <button type="button" className="btn btn-outline-teal btn-sm" onClick={addCode}><Icon d={ICONS.plus} size={13} color="#1C6B6E" /> Add Code</button>
         </Field>
       </div>
+      <Field label="Proprietor / Owner"><input type="text" value={f.owner} onChange={set("owner")} /></Field>
+      <Field label="Address"><input type="text" value={f.address} onChange={set("address")} /></Field>
+      <Field label="Contact Number"><input type="text" value={f.contactNumber} onChange={set("contactNumber")} /></Field>
+      <Field label="Email Address"><input type="email" value={f.email} onChange={set("email")} /></Field>
+      <Field label="Number of Rooms (if applicable)">
+        <select value={f.roomsStatus} onChange={set("roomsStatus")}>
+          <option value="Not Verified">Not Verified</option>
+          <option value="None">None</option>
+          <option value="With Rooms">With rooms (enter number)</option>
+        </select>
+      </Field>
+      <Field label="Pet Friendly">
+        <select value={f.petFriendly} onChange={set("petFriendly")}>
+          {["Not Verified","Yes","No"].map(o=><option key={o} value={o}>{o}</option>)}
+        </select>
+      </Field>
+      {f.roomsStatus==="With Rooms" && <>
+        <Field label="Number of Rooms" required><input type="text" inputMode="numeric" value={f.rooms} onChange={wholeNumber("rooms")} /></Field>
+        <Field label="Bed Capacity"><input type="text" inputMode="numeric" value={f.bedCapacity} onChange={wholeNumber("bedCapacity")} /></Field>
+        <Field label="Bed Capacity Adjusted"><input type="text" inputMode="numeric" value={f.bedCapacityAdjusted} onChange={wholeNumber("bedCapacityAdjusted")} /></Field>
+      </>}
+      <Field label="Male Employees"><input type="text" inputMode="numeric" value={f.maleEmployees} onChange={setStaff("maleEmployees")} /></Field>
+      <Field label="Female Employees"><input type="text" inputMode="numeric" value={f.femaleEmployees} onChange={setStaff("femaleEmployees")} /></Field>
+      <Field label={autoTotal ? "Total Employees (counted automatically)" : "Total Employees"}><input type="text" inputMode="numeric" value={f.totalEmployees} onChange={wholeNumber("totalEmployees")} readOnly={autoTotal} /></Field>
+      <AttrTagList label="Amenities" listId="attr-amenities" items={f.amenities||[]} suggestions={used("amenities")} onChange={set("amenities")} />
+      <AttrTagList label="Facilities" listId="attr-facilities" items={f.facilities||[]} suggestions={used("facilities")} onChange={set("facilities")} />
+      <Field label="Latitude"><input type="text" value={f.latitude} onChange={set("latitude")} placeholder="e.g. 12.6625" /></Field>
+      <Field label="Longitude"><input type="text" value={f.longitude} onChange={set("longitude")} placeholder="e.g. 120.4855" /></Field>
       <Field label="Latitude"><input type="text" value={f.latitude} onChange={set("latitude")} placeholder="e.g. 12.6625" /></Field>
       <Field label="Longitude"><input type="text" value={f.longitude} onChange={set("longitude")} placeholder="e.g. 120.4855" /></Field>
       <Field label="Date Updated">
@@ -3230,6 +3331,12 @@ const ATTR_COLS = [
   {key:"operational", label:"Operational", weight:1, render:(d)=>(<td>{d.operational ? <div><Pill tone={d.operational==="Operational"?"teal":(d.operational===NOT_APPLICABLE?"grey":(d.operational==="Under Maintenance"?"gold":"danger"))}>{d.operational}</Pill>{d.operationalYear && d.operational!==NOT_APPLICABLE && <div className="cell-sub">as of {d.operationalYear}</div>}</div> : <span className="cell-sub">—</span>}</td>)},
   {key:"dateUpdated", label:"Date Updated", weight:1, render:(d)=>(<td>{d.dateUpdated ? formatDateDisplay(d.dateUpdated) : <span className="cell-sub">—</span>}</td>)},
   {key:"remarks", label:"Remarks / Description", weight:1.4, render:(d)=>(<td>{d.remarks ? <OneLineText text={d.remarks} /> : <span className="cell-sub">—</span>}</td>)},
+  {key:"owner", label:"Owner & Contact", weight:1.4, render:(d)=>(<td>{[d.owner, d.address, d.contactNumber, d.email].filter(Boolean).map((x,i)=><div key={i}>{x}</div>)}{![d.owner, d.address, d.contactNumber, d.email].some(Boolean) && <span className="cell-sub">—</span>}</td>)},
+  {key:"rooms", label:"Rooms & Beds", weight:1, render:(d)=>(<td>{d.roomsStatus==="With Rooms" ? <div>{d.rooms} rooms<div className="cell-sub">Beds: {d.bedCapacity||"—"} · Adjusted: {d.bedCapacityAdjusted||"—"}</div></div> : <span className="cell-sub">{d.roomsStatus||"Not Verified"}</span>}</td>)},
+  {key:"petFriendly", label:"Pet Friendly", weight:1, render:(d)=>(<td>{d.petFriendly||"Not Verified"}</td>)},
+  {key:"employees", label:"Employees", weight:1, render:(d)=>(<td>{d.totalEmployees ? <div>{d.totalEmployees}{(d.maleEmployees||d.femaleEmployees) && <div className="cell-sub">M: {d.maleEmployees||0} · F: {d.femaleEmployees||0}</div>}</div> : <span className="cell-sub">—</span>}</td>)},
+  {key:"amenities", label:"Amenities", weight:1.2, render:(d)=>(<td>{(d.amenities||[]).join(", ") || <span className="cell-sub">—</span>}</td>)},
+  {key:"facilities", label:"Facilities", weight:1.2, render:(d)=>(<td>{(d.facilities||[]).join(", ") || <span className="cell-sub">—</span>}</td>)},
 ];
 const ATTR_FILTER_FIELDS = [
   {key:"name", label:"Attraction", type:"search", placeholder:"Search by name"},
@@ -3415,7 +3522,7 @@ function AttractionsSection({data, setData, isAdmin}){
     {printing && <RecordsPrintReport {...buildAttractionsPrint(filtered, filters)} onDone={()=>setPrinting(false)} />}
     {modal && isAdmin && (
       <Modal title={modal.mode==="edit" ? "Edit Attraction" : "Add Attraction"} onClose={()=>setModal(null)}>
-        <AttractionForm initial={modal.item} onCancel={()=>setModal(null)} onSave={save} />
+        <AttractionForm initial={modal.item} records={data} onCancel={()=>setModal(null)} onSave={save} />
       </Modal>
     )}
     {toDelete && (
