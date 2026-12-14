@@ -252,6 +252,8 @@ const ESTAB_FIELD_LABELS = {
   functionHalls: "Function Hall / Conference Hall Capacity",
   maleEmployees: "Male Employees",
   femaleEmployees: "Female Employees",
+  totalEmployees: "Total Employees",
+  moreClasses: "Additional Classification / Type",
   remarks: "Remarks",
   year: "Year Established / Registered",
   accredHistory: "Accreditation History",
@@ -377,7 +379,7 @@ const ESTAB_HEADERS = [
   "Total Employees","Remarks","Year Established / Registered","Status of Accreditation",
   "Accreditation Status (Computed)","Level of Accreditation","Accreditation Number","Accreditation Validity",
   "Accreditation History (Type|Number|AccredDate|Validity; ...)","Accredited Years (Computed)",
-  "Registered on TourLISTA","Status of Enterprise","Status As of Year","Date Updated","Amenities (separated by ;)","Other Amenities","Facilities (separated by ;)","Other Facilities","Type of Registration","Type of Guide",
+  "Registered on TourLISTA","Status of Enterprise","Status As of Year","Date Updated","Amenities (separated by ;)","Other Amenities","Facilities (separated by ;)","Other Facilities","Type of Registration","Type of Guide","Additional Classification / Type",
 ];
 
 const ATTR_HEADERS = [
@@ -452,7 +454,8 @@ function timestamp(){
 function todayISO(){ return new Date().toISOString().slice(0,10); }
 
 function totalEmployees(d){
-  return (Number(d.maleEmployees)||0) + (Number(d.femaleEmployees)||0);
+  const counted = (Number(d.maleEmployees)||0) + (Number(d.femaleEmployees)||0);
+  return (Number(d.maleEmployees) || Number(d.femaleEmployees)) ? counted : (Number(d.totalEmployees)||0);
 }
 
 // Function / Conference halls: a list of {name, capacity}. Stored as text in Excel as "Name: Capacity; Name: Capacity".
@@ -488,6 +491,7 @@ function formatEstabFieldValue(key, val){
     return list.map(h=>accredEntryLabel(h)).join("; ");
   }
   if(key==="functionHalls") return hallsToText(val) || "None";
+  if(key==="moreClasses") return moreClassesText(val) || "None";
   if(key==="amenities") return (Array.isArray(val) && val.length) ? val.join(", ") : "None";
   if(key==="facilities") return (Array.isArray(val) && val.length) ? val.join(", ") : "None";
   if(key==="accredValidity") return val ? formatDateDisplay(val) : "—";
@@ -500,8 +504,8 @@ function diffEstablishment(before, after){
   const a = after || {};
   const changes = [];
   Object.keys(ESTAB_FIELD_LABELS).forEach(k=>{
-    const bv = k==="accredHistory" ? accredHistoryToText(b[k]) : k==="functionHalls" ? hallsToText(b[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(b[k]) ? b[k].join("; ") : "") : String(b[k]==null?"":b[k]);
-    const av = k==="accredHistory" ? accredHistoryToText(a[k]) : k==="functionHalls" ? hallsToText(a[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(a[k]) ? a[k].join("; ") : "") : String(a[k]==null?"":a[k]);
+    const bv = k==="moreClasses" ? moreClassesText(b[k]) : k==="accredHistory" ? accredHistoryToText(b[k]) : k==="functionHalls" ? hallsToText(b[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(b[k]) ? b[k].join("; ") : "") : String(b[k]==null?"":b[k]);
+    const av = k==="moreClasses" ? moreClassesText(a[k]) : k==="accredHistory" ? accredHistoryToText(a[k]) : k==="functionHalls" ? hallsToText(a[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(a[k]) ? a[k].join("; ") : "") : String(a[k]==null?"":a[k]);
     if(bv !== av){
       changes.push({ key:k, label: ESTAB_FIELD_LABELS[k], from: formatEstabFieldValue(k, b[k]), to: formatEstabFieldValue(k, a[k]) });
     }
@@ -1228,6 +1232,7 @@ function buildEstabRows(list){
       (Array.isArray(d.amenities) ? d.amenities.join("; ") : ""), d.amenitiesOthers||"",
       (Array.isArray(d.facilities) ? d.facilities.join("; ") : ""), d.facilitiesOthers||"",
       d.registrationType||"", d.guideType||"",
+      moreClassesText(d.moreClasses),
     ];
   });
 }
@@ -1411,6 +1416,8 @@ function parseImportedWorkbook(wb){
       year: String(row["Year Established / Registered"]||"").trim(),
       tourlista: (()=>{ const m = matchFromList(row["Registered on TourLISTA"], ESTAB_TOURLISTA_OPTIONS); return ESTAB_TOURLISTA_OPTIONS.includes(m) ? m : "No"; })(),
       dateUpdated: excelValueToISODate(row["Date Updated"]) || "",
+      totalEmployees: String(row["Total Employees"]||"").trim(),
+      moreClasses: String(row["Additional Classification / Type"]||"").split(";").map(x=>{ const [c,...t] = x.split(":"); const cls = matchFromList(c.trim(), CLASSIFICATIONS); return {classification: CLASSIFICATIONS.includes(cls) ? cls : "", type: t.join(":").trim()}; }).filter(x=>x.classification && x.type),
       amenities: amParsed.chosen,
       amenitiesOthers: [String(row["Other Amenities"]||"").trim(), ...amParsed.extra].filter(Boolean).join("; "),
       facilities: [...facParsed.chosen, ...amParsed.legacy.filter(x => !facParsed.chosen.includes(x))].filter((x,i,arr)=>arr.indexOf(x)===i),
@@ -2024,7 +2031,7 @@ function buildEnterprisesPrint(list, filters){
     total: list.length,
     headers: keep.map(i=>ESTAB_HEADERS[i]),
     rows: buildEstabRows(list).map(r=>keep.map(i=>printCell(r[i]))),
-    colWidths: [3,10,8,6,6,7,9,6,7,4,4,4,4,8,4,4,4,6,5,4,6,6,10,6,10,6],
+    colWidths: [3,10,8,6,6,7,9,6,7,4,4,4,4,8,4,4,4,6,5,4,6,6,10,6,10,6,8],
     dense: true,
   };
 }
@@ -2215,7 +2222,7 @@ const emptyEstablishment = {
   type: "", address: "", contact: "", rooms: "", bedCapacityNormal: "", bedCapacityAdjusted: "", petFriendly: "Not Verified", amenities: [], amenitiesOthers: "", facilities: [], facilitiesOthers: "", functionHalls: [], maleEmployees: "",
   femaleEmployees: "", remarks: "",
   accredHistory: [], status: "Operational", statusOthers: "", statusYear: CURRENT_YEAR_TEXT, year: "",
-  tourlista: "No", registrationType: "", guideType: ""
+  tourlista: "No", registrationType: "", guideType: "", moreClasses: [], totalEmployees: ""
 };
 
 // Fields that are locked and auto-filled with "N/A":
@@ -2232,8 +2239,19 @@ const RESTAURANT_TYPE = "Restaurant";
 const TOUR_GUIDES_TYPE = "Tour Guides";
 const TOUR_GUIDE_REG_TYPES = ["DOT-registered","No Registration","Locally Registered"];
 const ACCOMMODATION_TYPES = ["Hotel","Resort","Apartment Hotel","Mabuhay Accommodation","Homestay"];
+function classPairs(d){
+  return [{classification:d.classification||"", type:d.type||""}, ...(d.moreClasses||[])];
+}
+function moreClassesText(list){
+  return (list||[]).filter(c=>c.classification && c.type).map(c=>c.classification+": "+c.type).join("; ");
+}
+function classTypeText(d){
+  return (d.type||"") + ((d.moreClasses||[]).length ? ", " + d.moreClasses.map(c=>c.type).join(", ") : "");
+}
 function hidesRoomsBeds(obj){
-  if(!obj) return false;
+  return !!obj && classPairs(obj).every(pairHidesRoomsBeds);
+}
+function pairHidesRoomsBeds(obj){
   if(obj.classification === "Secondary Enterprises") return obj.type !== FARM_TOURISM_CAMP;
   if(obj.classification === "Primary Enterprises") return !!obj.type && !ACCOMMODATION_TYPES.includes(obj.type);
   return false;
@@ -2245,7 +2263,9 @@ function enterpriseNAKeys(obj){
   return [];
 }
 function enterpriseHallsNA(obj){
-  if(!obj) return false;
+  return !!obj && classPairs(obj).every(pairHallsNA);
+}
+function pairHallsNA(obj){
   if(obj.classification === "Secondary Enterprises") return obj.type !== FARM_TOURISM_CAMP && obj.type !== RESTAURANT_TYPE;
   if(obj.classification === "Primary Enterprises") return !!obj.type && !ACCOMMODATION_TYPES.includes(obj.type);
   return false;
@@ -2354,6 +2374,21 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       return {...prev, functionHalls: next};
     });
   };
+  const setMore = fn => setF(prev => {
+    const next = {...prev, moreClasses: fn(prev.moreClasses||[])};
+    const stillNA = enterpriseNAKeys(next);
+    enterpriseNAKeys(prev).forEach(k=>{ if(!stillNA.includes(k) && next[k]==="N/A") next[k]=""; });
+    return applyTourGuideAutoFields(next);
+  });
+  const setStaff = k => e => {
+    const v = e.target.value.replace(/\D/g, "");
+    setF(prev => {
+      const n = {...prev, [k]: v};
+      n.totalEmployees = (n.maleEmployees || n.femaleEmployees) ? String((Number(n.maleEmployees)||0) + (Number(n.femaleEmployees)||0)) : "";
+      return n;
+    });
+  };
+  const autoTotal = !!(Number(f.maleEmployees) || Number(f.femaleEmployees));
   const typeOptions = f.classification==="Primary Enterprises" ? PRIMARY_TYPES : f.classification==="Secondary Enterprises" ? SECONDARY_TYPES : [];
   const naKeys = enterpriseNAKeys(f);
   const isNA = (k) => naKeys.includes(k);
@@ -2382,12 +2417,22 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       alert("Please complete municipality, name, classification, and type.");
       return;
     }
+    const extra = isTourGuide ? [] : (f.moreClasses||[]);
+    if(extra.some(c=>!c.classification || !c.type)){
+      alert("Please complete or remove every additional classification row.");
+      return;
+    }
+    const allTypes = [f.type, ...extra.map(c=>c.type)];
+    if(new Set(allTypes).size !== allTypes.length){
+      alert("The same type is listed twice. Please remove the duplicate.");
+      return;
+    }
     const accredProblem = validateAccredEntries(f.accredHistory, initialSnapshotRef.current.accredHistory);
     if(accredProblem){
       alert(accredProblem);
       return;
     }
-    const cleanedForm = applyTourGuideAutoFields({...f, accredHistory: normalizeAccredHistory(f.accredHistory), functionHalls: normalizeHalls(f.functionHalls)});
+    const cleanedForm = applyTourGuideAutoFields({...f, moreClasses: extra, accredHistory: normalizeAccredHistory(f.accredHistory), functionHalls: normalizeHalls(f.functionHalls)});
     const dupes = findPossibleDuplicates(cleanedForm.name, existingData, cleanedForm.id);
     if(dupes.length){
       setF(cleanedForm);
@@ -2471,6 +2516,22 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
           {typeOptions.map(t=><option key={t} value={t}>{t}</option>)}
         </select>
       </Field>
+      {!isTourGuide && <div style={{gridColumn:"1 / -1", marginBottom:12}}>
+        {(f.moreClasses||[]).map((c,idx)=>(
+          <div key={idx} style={{display:"grid", gridTemplateColumns:"1fr 1fr auto", gap:8, marginBottom:8, alignItems:"center"}}>
+            <select value={c.classification} onChange={e=>setMore(l=>l.map((x,i)=>i===idx ? {classification:e.target.value, type:""} : x))}>
+              <option value="">Select classification</option>
+              {CLASSIFICATIONS.map(o=><option key={o} value={o}>{o}</option>)}
+            </select>
+            <select value={c.type} disabled={!c.classification} onChange={e=>setMore(l=>l.map((x,i)=>i===idx ? {...x, type:e.target.value} : x))}>
+              <option value="">{c.classification ? "Select type" : "Select classification first"}</option>
+              {(c.classification==="Primary Enterprises" ? PRIMARY_TYPES : c.classification==="Secondary Enterprises" ? SECONDARY_TYPES : []).filter(t=>t!==TOUR_GUIDES_TYPE).map(t=><option key={t} value={t}>{t}</option>)}
+            </select>
+            <button type="button" className="btn-ghost" title="Remove this classification" onClick={()=>setMore(l=>l.filter((x,i)=>i!==idx))}><Icon d={ICONS.trash} color="#A8442D" /></button>
+          </div>
+        ))}
+        <button type="button" className="btn btn-outline-teal btn-sm" onClick={()=>setMore(l=>[...l, {classification:"", type:""}])}><Icon d={ICONS.plus} size={13} color="#1C6B6E" /> Add Classification</button>
+      </div>}
       {isTourGuide && (
         <Field label="Type of Registration">
           <select value={f.registrationType||""} onChange={set("registrationType")}>
@@ -2497,8 +2558,9 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
         </select>
       </Field>
       )}
-      {!isTourGuide && <Field label="Male Employees"><input type="text" value={f.maleEmployees} onChange={set("maleEmployees")} placeholder="0" disabled={isNA("maleEmployees")} /></Field>}
-      {!isTourGuide && <Field label="Female Employees"><input type="text" value={f.femaleEmployees} onChange={set("femaleEmployees")} placeholder="0" disabled={isNA("femaleEmployees")} /></Field>}
+      {!isTourGuide && <Field label="Male Employees"><input type="text" value={f.maleEmployees} onChange={setStaff("maleEmployees")} placeholder="0" disabled={isNA("maleEmployees")} /></Field>}
+      {!isTourGuide && <Field label="Female Employees"><input type="text" value={f.femaleEmployees} onChange={setStaff("femaleEmployees")} placeholder="0" disabled={isNA("femaleEmployees")} /></Field>}
+      {!isTourGuide && <Field label={autoTotal ? "Total Employees (counted automatically)" : "Total Employees"}><input type="text" inputMode="numeric" value={autoTotal ? totalEmployees(f) : (f.totalEmployees||"")} readOnly={autoTotal} onChange={e=>{ const v = e.target.value.replace(/\D/g, ""); setF(prev=>({...prev, totalEmployees: v})); }} placeholder="0" /></Field>}
       <Field label="Remarks"><input type="text" value={f.remarks} onChange={set("remarks")} placeholder="Optional remarks" /></Field>
       <Field label="Date Updated">
         <input type="text" value={f.dateUpdated ? formatDateDisplay(f.dateUpdated) : ""} placeholder="Set automatically when you save" disabled readOnly />
@@ -2643,7 +2705,7 @@ function buildEstablishmentFormHTML(item){
 
   const types = (list) => '<div class="grid3">' + list.map(t => check(t, d.type===t)).join("") + '</div>';
   const emp = (Number(d.maleEmployees)||0) + (Number(d.femaleEmployees)||0);
-  const totalEmp = (d.maleEmployees==null && d.femaleEmployees==null) ? "" : (String(d.maleEmployees||"")==="N/A" ? "N/A" : (d.maleEmployees||d.femaleEmployees ? emp : ""));
+  const totalEmp = (d.maleEmployees==null && d.femaleEmployees==null) ? "" : (String(d.maleEmployees||"")==="N/A" ? "N/A" : (d.maleEmployees||d.femaleEmployees ? emp : (d.totalEmployees||"")));
   const statusOn = s => d.status === s;
 
   // Function halls: always at least 4 lines
@@ -2756,6 +2818,7 @@ function EstablishmentViewInfo({item, onEdit, onClose, isAdmin}){
       <ViewField label="Proprietor / Owner" value={item.proprietor} />
       <ViewField label="Classification" value={item.classification} />
       <ViewField label="Type" value={item.type} />
+      {(item.moreClasses||[]).length>0 && <ViewField label="Additional Classification / Type" value={moreClassesText(item.moreClasses)} />}
       <ViewField label="Address" value={item.address} />
       <ViewField label="Contact Number" value={item.contact} />
       <ViewField label="Email Address" value={item.email} />
@@ -2817,7 +2880,7 @@ const ESTAB_COLS = [
   {key:"male", label:"Male", render:(d)=>(<td>{d.maleEmployees}</td>)},
   {key:"female", label:"Female", render:(d)=>(<td>{d.femaleEmployees}</td>)},
   {key:"totalEmp", label:"Total Employees", render:(d)=>(<td>{totalEmployees(d)}</td>)},
-  {key:"type", label:"Type", render:(d)=>(<td>{d.type}</td>)},
+  {key:"type", label:"Type", render:(d)=>(<td>{classTypeText(d)}</td>)},
   {key:"regType", label:"Type of Registration", render:(d)=>(<td>{d.registrationType}</td>)},
   {key:"guideType", label:"Type of Guide", render:(d)=>(<td>{d.guideType}</td>)},
   {key:"tourlista", label:"TourLISTA", render:(d)=>(<td><Pill tone={d.tourlista==="Yes"?"teal":(d.tourlista===NOT_APPLICABLE?"grey":"gold")}>{d.tourlista===NOT_APPLICABLE ? NOT_APPLICABLE : (d.tourlista==="Yes"?"Yes":"No")}</Pill></td>)},
@@ -2859,11 +2922,11 @@ function EstablishmentsSection({data, setData, isAdmin}){
     // The Type list follows the chosen Classification (Primary shows only the primary types, Secondary only the secondary types).
     type: (()=>{
       const cl = filterSel(filters.classification);
-      if(!cl.length) return [...new Set(data.map(d=>d.type))].sort();
+      if(!cl.length) return [...new Set(data.flatMap(classPairs).map(c=>c.type))].sort();
       const pool = [
         ...(cl.includes("Primary Enterprises") ? PRIMARY_TYPES : []),
         ...(cl.includes("Secondary Enterprises") ? SECONDARY_TYPES : []),
-        ...data.filter(d=>cl.includes(d.classification)).map(d=>d.type),
+        ...data.flatMap(classPairs).filter(c=>cl.includes(c.classification)).map(c=>c.type),
       ];
       return [...new Set(pool.filter(Boolean))].sort();
     })(),
@@ -2889,8 +2952,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
   const filtered = useMemo(()=>data.filter(d=>{
     if(filters.name && !d.name.toLowerCase().includes(filters.name.toLowerCase())) return false;
     if(!matchSel(filters.municipality, d.municipality)) return false;
-    if(!matchSel(filters.classification, d.classification)) return false;
-    if(!matchSel(filters.type, d.type)) return false;
+    if(!classPairs(d).some(c => matchSel(filters.classification, c.classification) && matchSel(filters.type, c.type))) return false;
     if(!matchSel(filters.status, d.status)) return false;
     if(!matchSel(filters.statusYear, d.statusYear||"")) return false;
     if(!matchSel(filters.tourlista, d.tourlista||"No")) return false;
@@ -6668,7 +6730,7 @@ function AnalyticsSection({establishments, attractions, cbtos, protectedAreas, p
       sum(list, d=>n(d.rooms)),
       sum(list, d=>n(d.maleEmployees)),
       sum(list, d=>n(d.femaleEmployees)),
-      sum(list, d=>n(d.maleEmployees)+n(d.femaleEmployees)),
+      sum(list, d=>totalEmployees(d)),
     ];
   };
   const attrList = attractions.filter(d =>
