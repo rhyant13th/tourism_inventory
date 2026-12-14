@@ -3100,6 +3100,11 @@ function EstablishmentsSection({data, setData, isAdmin, attractions, setAttracti
   };
 
   const handleDelete = () => {
+    // An enterprise that is also an attraction keeps its place in Attractions as its own record.
+    if(toDelete.isAttraction){
+      const {enterpriseId, ...kept} = enterpriseAsAttraction(toDelete);
+      setAttractions(prev => [...prev, {...kept, id:"A-"+Date.now()}]);
+    }
     setData(prev => prev.filter(d => d.id !== toDelete.id));
     setToDelete(null);
   };
@@ -3243,7 +3248,7 @@ function EstablishmentsSection({data, setData, isAdmin, attractions, setAttracti
       />
     )}
     {toDelete && (
-      <ConfirmDialog text={'Delete "'+toDelete.name+'"? This cannot be undone.'} onCancel={()=>setToDelete(null)} onConfirm={handleDelete} />
+      <ConfirmDialog text={'Delete "'+toDelete.name+'"? This cannot be undone.' + (toDelete.isAttraction ? ' Its record in Attractions will be kept.' : '')} onCancel={()=>setToDelete(null)} onConfirm={handleDelete} />
     )}
   </div>);
 }
