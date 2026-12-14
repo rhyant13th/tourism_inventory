@@ -254,6 +254,8 @@ const ESTAB_FIELD_LABELS = {
   femaleEmployees: "Female Employees",
   totalEmployees: "Total Employees",
   moreClasses: "Additional Classification / Type",
+  isAttraction: "Also an Attraction",
+  attr: "Attraction Details",
   remarks: "Remarks",
   year: "Year Established / Registered",
   accredHistory: "Accreditation History",
@@ -379,7 +381,7 @@ const ESTAB_HEADERS = [
   "Total Employees","Remarks","Year Established / Registered","Status of Accreditation",
   "Accreditation Status (Computed)","Level of Accreditation","Accreditation Number","Accreditation Validity",
   "Accreditation History (Type|Number|AccredDate|Validity; ...)","Accredited Years (Computed)",
-  "Registered on TourLISTA","Status of Enterprise","Status As of Year","Date Updated","Amenities (separated by ;)","Other Amenities","Facilities (separated by ;)","Other Facilities","Type of Registration","Type of Guide","Additional Classification / Type",
+  "Registered on TourLISTA","Status of Enterprise","Status As of Year","Date Updated","Amenities (separated by ;)","Other Amenities","Facilities (separated by ;)","Other Facilities","Type of Registration","Type of Guide","Additional Classification / Type","Attraction Link (app data)",
 ];
 
 const ATTR_HEADERS = [
@@ -491,6 +493,8 @@ function formatEstabFieldValue(key, val){
     return list.map(h=>accredEntryLabel(h)).join("; ");
   }
   if(key==="functionHalls") return hallsToText(val) || "None";
+  if(key==="isAttraction") return val ? "Yes" : "No";
+  if(key==="attr") return val ? "Details (" + (val.codes||[]).map(c=>c.code).join(", ") + "; TourLISTA " + (val.tourlista||"No") + ")" : "None";
   if(key==="moreClasses") return moreClassesText(val) || "None";
   if(key==="amenities") return (Array.isArray(val) && val.length) ? val.join(", ") : "None";
   if(key==="facilities") return (Array.isArray(val) && val.length) ? val.join(", ") : "None";
@@ -504,8 +508,8 @@ function diffEstablishment(before, after){
   const a = after || {};
   const changes = [];
   Object.keys(ESTAB_FIELD_LABELS).forEach(k=>{
-    const bv = k==="moreClasses" ? moreClassesText(b[k]) : k==="accredHistory" ? accredHistoryToText(b[k]) : k==="functionHalls" ? hallsToText(b[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(b[k]) ? b[k].join("; ") : "") : String(b[k]==null?"":b[k]);
-    const av = k==="moreClasses" ? moreClassesText(a[k]) : k==="accredHistory" ? accredHistoryToText(a[k]) : k==="functionHalls" ? hallsToText(a[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(a[k]) ? a[k].join("; ") : "") : String(a[k]==null?"":a[k]);
+    const bv = k==="attr" ? JSON.stringify(b[k]||null) : k==="moreClasses" ? moreClassesText(b[k]) : k==="accredHistory" ? accredHistoryToText(b[k]) : k==="functionHalls" ? hallsToText(b[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(b[k]) ? b[k].join("; ") : "") : String(b[k]==null?"":b[k]);
+    const av = k==="attr" ? JSON.stringify(a[k]||null) : k==="moreClasses" ? moreClassesText(a[k]) : k==="accredHistory" ? accredHistoryToText(a[k]) : k==="functionHalls" ? hallsToText(a[k]) : (k==="amenities" || k==="facilities") ? (Array.isArray(a[k]) ? a[k].join("; ") : "") : String(a[k]==null?"":a[k]);
     if(bv !== av){
       changes.push({ key:k, label: ESTAB_FIELD_LABELS[k], from: formatEstabFieldValue(k, b[k]), to: formatEstabFieldValue(k, a[k]) });
     }
@@ -1233,6 +1237,7 @@ function buildEstabRows(list){
       (Array.isArray(d.facilities) ? d.facilities.join("; ") : ""), d.facilitiesOthers||"",
       d.registrationType||"", d.guideType||"",
       moreClassesText(d.moreClasses),
+      d.isAttraction ? JSON.stringify(d.attr||{}) : "",
     ];
   });
 }
@@ -1418,6 +1423,7 @@ function parseImportedWorkbook(wb){
       dateUpdated: excelValueToISODate(row["Date Updated"]) || "",
       totalEmployees: String(row["Total Employees"]||"").trim(),
       moreClasses: String(row["Additional Classification / Type"]||"").split(";").map(x=>{ const [c,...t] = x.split(":"); const cls = matchFromList(c.trim(), CLASSIFICATIONS); return {classification: CLASSIFICATIONS.includes(cls) ? cls : "", type: t.join(":").trim()}; }).filter(x=>x.classification && x.type),
+      ...(()=>{ try { const t = String(row["Attraction Link (app data)"]||"").trim(); return t ? {isAttraction:true, attr: JSON.parse(t)} : {}; } catch(err){ return {}; } })(),
       amenities: amParsed.chosen,
       amenitiesOthers: [String(row["Other Amenities"]||"").trim(), ...amParsed.extra].filter(Boolean).join("; "),
       facilities: [...facParsed.chosen, ...amParsed.legacy.filter(x => !facParsed.chosen.includes(x))].filter((x,i,arr)=>arr.indexOf(x)===i),
@@ -2024,7 +2030,7 @@ const CALENDAR_PRINT_FILTERS = [
 // Enterprises: every field of the Enterprises Excel export except the accreditation
 // columns, which now live in (and print from) the Accreditation section.
 function buildEnterprisesPrint(list, filters){
-  const keep = ESTAB_HEADERS.map((h,i)=> /accredit/i.test(h) ? -1 : i).filter(i=>i>=0);
+  const keep = ESTAB_HEADERS.map((h,i)=> /accredit|app data/i.test(h) ? -1 : i).filter(i=>i>=0);
   return {
     title: "Enterprises Records",
     filterText: printFilterSummary(ENTERPRISE_PRINT_FILTERS, filters),
@@ -2285,7 +2291,96 @@ function applyTourGuideAutoFields(obj){
   return out;
 }
 
-function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDirtyChange}){
+const emptyAttrPart = { codes:[{category:"", code:"", other:""}], selection:"Existing", physicalCondition:"", declarationStatus:"", latitude:"", longitude:"", remarks:"", tourlista:"No" };
+
+// An enterprise flagged as an attraction, shaped like an Attractions record. It is never stored twice.
+function enterpriseAsAttraction(e){
+  const a = {...emptyAttrPart, ...(e.attr||{})};
+  const clean = v => (v==="N/A" ? "" : (v||""));
+  const rooms = clean(e.rooms);
+  const hasRooms = Number(rooms) > 0;
+  const staff = e.type===TOUR_GUIDES_TYPE ? 0 : totalEmployees(e);
+  const extra = (list, others) => [...(list||[]), ...String(others||"").split(";").map(x=>x.trim()).filter(Boolean)];
+  return {
+    ...a, id: "EA-"+e.id, enterpriseId: e.id,
+    name: e.name, municipality: e.municipality, yearEstablished: e.year||"",
+    category: (a.codes[0]||{}).category||"", code: (a.codes[0]||{}).code||"",
+    owner: clean(e.proprietor), address: e.address||"", contactNumber: e.contact||"", email: e.email||"",
+    roomsStatus: hasRooms ? "With Rooms" : (hidesRoomsBeds(e) ? "None" : "Not Verified"),
+    rooms: hasRooms ? rooms : "", bedCapacity: clean(e.bedCapacityNormal), bedCapacityAdjusted: clean(e.bedCapacityAdjusted),
+    petFriendly: e.petFriendly||"Not Verified",
+    maleEmployees: clean(e.maleEmployees), femaleEmployees: clean(e.femaleEmployees), totalEmployees: staff ? String(staff) : "",
+    amenities: extra(e.amenities, e.amenitiesOthers), facilities: extra(e.facilities, e.facilitiesOthers),
+    operational: e.status==="Others" ? (e.statusOthers||"") : (e.status||""), operationalYear: e.statusYear||"",
+    dateUpdated: e.dateUpdated||"",
+  };
+}
+
+function EnterpriseAttractionPart({f, setF, attractions}){
+  const a = {...emptyAttrPart, ...(f.attr||{})};
+  const patch = p => setF(prev => ({...prev, attr: {...emptyAttrPart, ...(prev.attr||{}), ...p}}));
+  const setCode = (idx, p) => patch({codes: a.codes.map((c,i)=> i===idx ? {...c, ...p} : c)});
+  const link = id => {
+    const x = attractions.find(d => d.id===id);
+    if(!x){ setF(prev => ({...prev, linkedAttractionId: ""})); return; }
+    if(!window.confirm('Link "' + x.name + '"? Its attraction details are copied here, and the separate attraction record is removed when you save.')) return;
+    setF(prev => {
+      const fill = (cur, val) => cur ? cur : (val||"");
+      return {...prev, linkedAttractionId: id,
+        proprietor: fill(prev.proprietor, x.owner), address: fill(prev.address, x.address), contact: fill(prev.contact, x.contactNumber), email: fill(prev.email, x.email), year: fill(prev.year, x.yearEstablished),
+        attr: {codes: getAttrCodes(x), selection: x.selection||"Existing", physicalCondition: x.physicalCondition||"", declarationStatus: x.declarationStatus||"", latitude: x.latitude||"", longitude: x.longitude||"", remarks: x.remarks||"", tourlista: x.tourlista||"No"}};
+    });
+  };
+  const choice = (label, key, opts, blank) => (
+    <Field label={label}><select value={a[key]} onChange={e=>patch({[key]: e.target.value})}>
+      {blank && <option value="">{blank}</option>}
+      {opts.map(o=><option key={o} value={o}>{o}</option>)}
+    </select></Field>);
+  const same = x => (x.municipality===f.municipality ? 0 : 1);
+  return (<div style={{gridColumn:"1 / -1", marginBottom:12}}>
+    <label style={{display:"flex", gap:8, alignItems:"center", fontWeight:600, marginBottom:8}}>
+      <input type="checkbox" style={{width:18, height:18}} checked={!!f.isAttraction} onChange={e=>setF(prev => ({...prev, isAttraction: e.target.checked, linkedAttractionId: ""}))} />
+      This enterprise is also an attraction
+    </label>
+    {f.isAttraction && <div className="form-grid">
+      {attractions.length>0 && <div style={{gridColumn:"1 / -1"}}>
+        <Field label="Already encoded in Attractions? Link it">
+          <select value={f.linkedAttractionId||""} onChange={e=>link(e.target.value)}>
+            <option value="">Do not link</option>
+            {attractions.slice().sort((x,y)=>same(x)-same(y) || x.name.localeCompare(y.name)).map(x=><option key={x.id} value={x.id}>{x.name} ({x.municipality})</option>)}
+          </select>
+        </Field>
+      </div>}
+      <div style={{gridColumn:"1 / -1", marginBottom:8}}>
+        <div className="field-label">Attraction Category and Code *</div>
+        {a.codes.map((c,idx)=>(
+          <div key={idx} style={{display:"grid", gridTemplateColumns:"1fr 1.6fr auto", gap:8, marginBottom:6}}>
+            <select value={c.category} onChange={e=>setCode(idx, {category:e.target.value, code:"", other:""})}>
+              <option value="">Select category</option>
+              {Object.keys(ATTRACTION_CATEGORIES).map(k=><option key={k} value={k}>{k}</option>)}
+            </select>
+            <select value={c.code} disabled={!c.category} onChange={e=>setCode(idx, {code:e.target.value, other:""})}>
+              <option value="">Select code</option>
+              {(ATTRACTION_CATEGORIES[c.category]||[]).map(o=><option key={o.code} value={o.code}>{o.code} — {o.label}</option>)}
+            </select>
+            <button type="button" className="btn-ghost" title="Remove this code" onClick={()=>patch({codes: a.codes.length>1 ? a.codes.filter((x,i)=>i!==idx) : emptyAttrPart.codes})}><Icon d={ICONS.trash} color="#A8442D" /></button>
+            {isOtherCode(c.code) && <input type="text" style={{gridColumn:"1 / -1"}} value={c.other||""} onChange={e=>setCode(idx, {other:e.target.value})} placeholder="Please specify the attraction" />}
+          </div>
+        ))}
+        <button type="button" className="btn btn-outline-teal btn-sm" onClick={()=>patch({codes:[...a.codes, {category:"", code:"", other:""}]})}>Add Code</button>
+      </div>
+      {choice("Attraction Status", "selection", ATTRACTION_SELECTIONS)}
+      {choice("Physical Condition", "physicalCondition", ATTR_PHYSICAL_OPTIONS, "Select condition")}
+      {choice("Declaration Status", "declarationStatus", ATTR_DECLARATION_OPTIONS, "Select status")}
+      {choice("Registered on TourLISTA (as Attraction)?", "tourlista", ATTR_TOURLISTA_OPTIONS)}
+      <Field label="Latitude"><input type="text" value={a.latitude} onChange={e=>patch({latitude:e.target.value})} /></Field>
+      <Field label="Longitude"><input type="text" value={a.longitude} onChange={e=>patch({longitude:e.target.value})} /></Field>
+      <Field label="Attraction Remarks / Description"><input type="text" value={a.remarks} onChange={e=>patch({remarks:e.target.value})} /></Field>
+    </div>}
+  </div>);
+}
+
+function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDirtyChange, attractions=[]}){
   // A new enterprise starts with one empty accreditation row so the fields are visible right away.
   const [f, setF] = useState(() => applyTourGuideAutoFields(initial ? {...initial, accredHistory: accredHistoryForForm(initial)} : {...emptyEstablishment, accredHistory: [{type:"", number:"", accredDate:"", validity:"", dotAsOf:""}]}));
   const [dupeWarning, setDupeWarning] = useState(null);
@@ -2427,12 +2522,23 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       alert("The same type is listed twice. Please remove the duplicate.");
       return;
     }
+    if(f.isAttraction && !isTourGuide){
+      const codes = ((f.attr||{}).codes||[]);
+      if(!codes.length || codes.some(c => !c.category || !c.code || (isOtherCode(c.code) && !String(c.other||"").trim()))){
+        alert("Please complete the attraction category and code (and specify any \"Other\" code).");
+        return;
+      }
+      if(new Set(codes.map(c=>c.code)).size !== codes.length){
+        alert("The same attraction code is listed twice.");
+        return;
+      }
+    }
     const accredProblem = validateAccredEntries(f.accredHistory, initialSnapshotRef.current.accredHistory);
     if(accredProblem){
       alert(accredProblem);
       return;
     }
-    const cleanedForm = applyTourGuideAutoFields({...f, moreClasses: extra, accredHistory: normalizeAccredHistory(f.accredHistory), functionHalls: normalizeHalls(f.functionHalls)});
+    const cleanedForm = applyTourGuideAutoFields({...f, isAttraction: !!f.isAttraction && !isTourGuide, moreClasses: extra, accredHistory: normalizeAccredHistory(f.accredHistory), functionHalls: normalizeHalls(f.functionHalls)});
     const dupes = findPossibleDuplicates(cleanedForm.name, existingData, cleanedForm.id);
     if(dupes.length){
       setF(cleanedForm);
@@ -2565,6 +2671,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
       <Field label="Date Updated">
         <input type="text" value={f.dateUpdated ? formatDateDisplay(f.dateUpdated) : ""} placeholder="Set automatically when you save" disabled readOnly />
       </Field>
+      {!isTourGuide && <EnterpriseAttractionPart f={f} setF={setF} attractions={attractions} />}
       <Field label="Year (Established / Registered)"><input type="text" value={f.year} onChange={set("year")} placeholder="e.g. 2021" /></Field>
       <Field label="Status of Enterprise">
         <select value={f.status} onChange={set("status")}>
@@ -2581,7 +2688,7 @@ function EstablishmentForm({initial, onCancel, onSave, existingData, mode, onDir
         </select>
       </Field>
       {!isTourGuide && (
-      <Field label="Registered on TourLISTA?">
+      <Field label={"Registered on TourLISTA (as " + (f.classification==="Secondary Enterprises" ? "Secondary" : "Primary") + " Enterprise)?"}>
         <select value={f.tourlista||"No"} onChange={set("tourlista")}>
           {ESTAB_TOURLISTA_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
         </select>
@@ -2843,7 +2950,8 @@ function EstablishmentViewInfo({item, onEdit, onClose, isAdmin}){
       <ViewField label="Year Established / Registered" value={item.year} />
       <ViewField label="Status of Enterprise" value={item.status==="Others" && item.statusOthers ? item.statusOthers : item.status} />
       <ViewField label="Status As of Year" value={item.statusYear} />
-      {item.type !== TOUR_GUIDES_TYPE && <ViewField label="Registered on TourLISTA?" value={item.tourlista||"No"} />}
+      {item.type !== TOUR_GUIDES_TYPE && <ViewField label={"Registered on TourLISTA (as " + (item.classification==="Secondary Enterprises" ? "Secondary" : "Primary") + " Enterprise)?"} value={item.tourlista||"No"} />}
+      {item.isAttraction && <ViewField label="Registered on TourLISTA (as Attraction)?" value={(item.attr||{}).tourlista||"No"} />}
     </div>
 
     <div style={{marginTop:14}}>
@@ -2902,7 +3010,7 @@ const ESTAB_FILTER_FIELDS = [
   {key:"year", label:"Year"},
 ];
 
-function EstablishmentsSection({data, setData, isAdmin}){
+function EstablishmentsSection({data, setData, isAdmin, attractions, setAttractions}){
   const [view, setView] = useState("dashboard");
   const [filters, setFilters] = useState({});
   const [modal, setModal] = useState(null);
@@ -2979,7 +3087,9 @@ function EstablishmentsSection({data, setData, isAdmin}){
     return Object.entries(m).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count);
   }, [data]);
 
-  const save = (f) => {
+  const save = (form) => {
+    const {linkedAttractionId, ...f} = form;
+    if(linkedAttractionId && f.isAttraction) setAttractions(prev=>prev.filter(x=>x.id!==linkedAttractionId));
     if(modal.mode==="edit"){
       setData(prev=>prev.map(d=> d.id===modal.item.id ? {...f, id:d.id} : d));
     } else {
@@ -3113,6 +3223,7 @@ function EstablishmentsSection({data, setData, isAdmin}){
     {modal && isAdmin && (modal.mode==="edit" || modal.mode==="add") && (
       <Modal title={modal.mode==="edit" ? "Edit Enterprise" : "Add Enterprise"} onClose={requestCloseModal}>
         <EstablishmentForm
+          attractions={attractions}
           key={modal.mode + (modal.item ? modal.item.id : "new")}
           mode={modal.mode}
           initial={modal.item}
@@ -3373,7 +3484,7 @@ function OneLineText({text}){
 }
 
 const ATTR_COLS = [
-  {key:"name", label:"Attraction", fixed:true, weight:1, render:(d)=>(<td><div style={{fontWeight:600}}>{d.name}</div></td>)},
+  {key:"name", label:"Attraction", fixed:true, weight:1, render:(d)=>(<td><div style={{fontWeight:600}}>{d.name}</div>{d.enterpriseId && <Pill tone="gold">Enterprise</Pill>}</td>)},
   {key:"municipality", label:"Municipality", weight:1, render:(d)=>(<td>{d.municipality}</td>)},
   {key:"category", label:"Category", weight:1, render:(d)=>(<td>{attrCategories(d).map(c=><div key={c}>{c}</div>)}</td>)},
   {key:"code", label:"Code & Description", weight:2.4, render:(d)=>(
@@ -3414,7 +3525,15 @@ const ATTR_FILTER_FIELDS = [
   {key:"operationalYear", label:"Operational As of Year"},
 ];
 
-function AttractionsSection({data, setData, isAdmin}){
+function AttractionsSection({data: own, setData, isAdmin, establishments, setEstablishments}){
+  const data = useMemo(()=>[...own, ...establishments.filter(e=>e.isAttraction).map(enterpriseAsAttraction)], [own, establishments]);
+  const [entEdit, setEntEdit] = useState(null);
+  const saveEnterprise = (form) => {
+    const {linkedAttractionId, ...f} = form;
+    if(linkedAttractionId && f.isAttraction) setData(prev=>prev.filter(x=>x.id!==linkedAttractionId));
+    setEstablishments(prev=>prev.map(d=> d.id===entEdit.id ? {...f, id:d.id} : d));
+    setEntEdit(null);
+  };
   const [view, setView] = useState("dashboard");
   const [printing, setPrinting] = useState(false);
   const [filters, setFilters] = useState({});
@@ -3566,8 +3685,8 @@ function AttractionsSection({data, setData, isAdmin}){
                     <div style={{display:"flex",gap:10}}>
                       {isAdmin && (
                         <>
-                          <button className="btn-ghost" onClick={()=>setModal({mode:"edit", item:d})}><Icon d={ICONS.edit} color="#1C6B6E" /></button>
-                          <button className="btn-ghost" onClick={()=>setToDelete(d)}><Icon d={ICONS.trash} color="#A8442D" /></button>
+                          <button className="btn-ghost" onClick={()=> d.enterpriseId ? setEntEdit(establishments.find(e=>e.id===d.enterpriseId)) : setModal({mode:"edit", item:d})}><Icon d={ICONS.edit} color="#1C6B6E" /></button>
+                          {!d.enterpriseId && <button className="btn-ghost" onClick={()=>setToDelete(d)}><Icon d={ICONS.trash} color="#A8442D" /></button>}
                         </>
                       )}
                     </div>
@@ -3581,6 +3700,9 @@ function AttractionsSection({data, setData, isAdmin}){
       </div>
     )}
 
+    {entEdit && <Modal title="Edit Enterprise (also an attraction)" onClose={()=>setEntEdit(null)}>
+      <EstablishmentForm initial={entEdit} mode="edit" existingData={establishments} attractions={own} onCancel={()=>setEntEdit(null)} onSave={saveEnterprise} />
+    </Modal>}
     {printing && <RecordsPrintReport {...buildAttractionsPrint(filtered, filters)} onDone={()=>setPrinting(false)} />}
     {modal && isAdmin && (
       <Modal title={modal.mode==="edit" ? "Edit Attraction" : "Add Attraction"} onClose={()=>setModal(null)}>
@@ -6485,7 +6607,7 @@ function BackupToolbar({ establishments, attractions, setEstablishments, setAttr
       alert("View-only mode: only the admin can download data.");
       return;
     }
-    exportInventoryWorkbook(establishments, attractions, protectedAreas);
+    exportInventoryWorkbook(establishments, [...attractions, ...establishments.filter(e=>e.isAttraction).map(enterpriseAsAttraction)], protectedAreas);
   };
 
   const handleFile = (e) => {
@@ -6508,7 +6630,7 @@ function BackupToolbar({ establishments, attractions, setEstablishments, setAttr
           estabToAdd.push({ ...d, id: "E-import-"+Date.now()+"-"+Math.random().toString(36).slice(2,7) });
         });
 
-        const existingAttrKeys = new Set(attractions.map(d => (d.name+"|"+d.municipality).toLowerCase()));
+        const existingAttrKeys = new Set([...attractions, ...[...establishments, ...newEstab].filter(e=>e.isAttraction)].map(d => (d.name+"|"+d.municipality).toLowerCase()));
         const attrToAdd = [];
         let attrDup = 0;
         newAttr.forEach(d => {
@@ -7154,13 +7276,13 @@ function App(){
     />
 
     {tab === "establishments" && (
-      <EstablishmentsSection data={establishments} setData={setEstablishments} isAdmin={isAdmin} />
+      <EstablishmentsSection data={establishments} setData={setEstablishments} isAdmin={isAdmin} attractions={attractions} setAttractions={setAttractions} />
     )}
     {tab === "accreditation" && (
       <AccreditationSection data={establishments} setData={setEstablishments} isAdmin={isAdmin} />
     )}
     {tab === "attractions" && (
-      <AttractionsSection data={attractions} setData={setAttractions} isAdmin={isAdmin} />
+      <AttractionsSection data={attractions} setData={setAttractions} isAdmin={isAdmin} establishments={establishments} setEstablishments={setEstablishments} />
     )}
     {tab === "protected" && (
       <ProtectedAreasSection data={protectedAreas} setData={setProtectedAreas} isAdmin={isAdmin} options={paOptions} setOptions={setPaOptions} />
@@ -7175,7 +7297,7 @@ function App(){
       <CalendarSection data={calendarEvents} setData={setCalendarEvents} isAdmin={isAdmin} arawatanThemes={arawatanThemes} setArawatanThemes={setArawatanThemes} categories={calCategories} setCategories={setCalCategories} />
     )}
     {tab === "analytics" && (
-      <AnalyticsSection establishments={establishments} attractions={attractions} cbtos={cbtos} protectedAreas={protectedAreas} paOptions={paOptions} />
+      <AnalyticsSection establishments={establishments} attractions={[...attractions, ...establishments.filter(e=>e.isAttraction).map(enterpriseAsAttraction)]} cbtos={cbtos} protectedAreas={protectedAreas} paOptions={paOptions} />
     )}
     </main>
     </div>
