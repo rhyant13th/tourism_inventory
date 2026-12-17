@@ -1740,10 +1740,22 @@ function calendarSeedRecords(existing){
 // SECTION 9 of 22: js/cloud.js
 // ======================================================================
 /**
- * CLOUD SAVE / LOAD: reads and writes the inventory in Firebase Firestore (inventory/data).
+ * CLOUD SAVE / LOAD: reads and writes the inventory in Firebase Firestore (separate documents under inventory/).
  */
 
-const CLOUD_DOC = () => window.db.collection("inventory").doc("data");
+// New layout: one document per group, so each has its own 1 MiB limit.
+// The old inventory/data is only READ (as fallback). It is never written or deleted.
+const CLOUD_DOC = (id) => window.db.collection("inventory").doc(id);
+const LEGACY_DOC_ID = "data";
+const CLOUD_PARTS = {
+  establishments: ["establishments"],
+  attractions:    ["attractions"],
+  protectedAreas: ["protectedAreas", "paOptions"],
+  directory:      ["officers", "directoryCategories"],
+  cbtos:          ["cbtos"],
+  calendar:       ["calendar", "calendarCategories"],
+  settings:       ["arawatanThemes", "printLogos", "updatedAt"],
+};
 
 function withTimeout(promise, ms, label){
   return Promise.race([
@@ -1753,7 +1765,7 @@ function withTimeout(promise, ms, label){
 }
 
 async function saveInventoryToCloud(establishments, attractions, cbtos, officers, calendar, directoryCategories, arawatanThemes, protectedAreas, paOptions, calendarCategories, printLogos){
-  await withTimeout(CLOUD_DOC().set({
+  const all = {
     establishments, attractions, cbtos: cbtos||[], officers: officers||[], calendar: calendar||[],
     directoryCategories: (directoryCategories && directoryCategories.length) ? directoryCategories : DIRECTORY_CATEGORIES,
     arawatanThemes: arawatanThemes || {},
@@ -1762,13 +1774,31 @@ async function saveInventoryToCloud(establishments, attractions, cbtos, officers
     calendarCategories: (calendarCategories && calendarCategories.length) ? calendarCategories : CALENDAR_CATEGORIES,
     printLogos: printLogos || {left:"", right:""},
     updatedAt: new Date().toISOString(),
-  }), 15000, "Saving");
+  };
+  await withTimeout(Promise.all(Object.entries(CLOUD_PARTS).map(([id, fields]) =>
+    CLOUD_DOC(id).set(Object.fromEntries(fields.map(f => [f, all[f]])))
+      .catch(err => { throw new Error("inventory/" + id + ": " + (err && err.message ? err.message : err)); })
+  )), 15000, "Saving");
 }
 
 async function loadInventoryFromCloud(){
-  const snap = await withTimeout(CLOUD_DOC().get(), 15000, "Loading");
-  if(!snap.exists) return null;
-  return snap.data();
+  const ids = Object.keys(CLOUD_PARTS);
+  const snaps = await withTimeout(Promise.all(ids.map(id => CLOUD_DOC(id).get())), 15000, "Loading");
+
+  // Read the old document only if at least one new document does not exist yet.
+  let legacy = null;
+  if(snaps.some(s => !s.exists)){
+    const old = await withTimeout(CLOUD_DOC(LEGACY_DOC_ID).get(), 15000, "Loading");
+    if(old.exists) legacy = old.data();
+  }
+  if(!legacy && snaps.every(s => !s.exists)) return null;
+
+  const data = {};
+  ids.forEach((id, i) => {
+    const source = snaps[i].exists ? snaps[i].data() : (legacy || {});
+    CLOUD_PARTS[id].forEach(f => { if(source[f] !== undefined) data[f] = source[f]; });
+  });
+  return data;
 }
 
 
